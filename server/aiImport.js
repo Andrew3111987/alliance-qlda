@@ -10,46 +10,61 @@ function ensureSettingsTable() {
 function getAiConfig() {
   const envClaude = (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || '').trim();
   const envGemini = (process.env.GEMINI_API_KEY || '').trim();
+  const envModel = (process.env.AI_MODEL || process.env.GEMINI_MODEL || process.env.CLAUDE_MODEL || '').trim();
   let dbKey = '';
   let dbProvider = '';
+  let dbModel = '';
   try {
     ensureSettingsTable();
     dbKey = String(q.get("SELECT v FROM app_settings WHERE k='ai_api_key'")?.v || q.get("SELECT v FROM app_settings WHERE k='gemini_api_key'")?.v || '').trim();
     dbProvider = String(q.get("SELECT v FROM app_settings WHERE k='ai_provider'")?.v || '').trim();
+    dbModel = String(q.get("SELECT v FROM app_settings WHERE k='ai_model'")?.v || '').trim();
   } catch {}
 
   if (dbKey) {
     const provider = dbProvider || (dbKey.startsWith('sk-ant-') ? 'claude' : 'gemini');
-    return { apiKey: dbKey, provider, source: 'db' };
+    const model = dbModel || envModel || (provider === 'claude' ? 'claude-sonnet-4-20250514' : 'gemini-3.5-flash');
+    return { apiKey: dbKey, provider, model, source: 'db' };
   }
-  if (envClaude) return { apiKey: envClaude, provider: 'claude', source: 'env' };
-  if (envGemini) return { apiKey: envGemini, provider: 'gemini', source: 'env' };
-  return { apiKey: '', provider: 'none', source: 'none' };
+  if (envClaude) return { apiKey: envClaude, provider: 'claude', model: envModel || 'claude-sonnet-4-20250514', source: 'env' };
+  if (envGemini) return { apiKey: envGemini, provider: 'gemini', model: envModel || 'gemini-3.5-flash', source: 'env' };
+  return { apiKey: '', provider: 'none', model: '', source: 'none' };
 }
 
 function getGeminiKey() {
   return getAiConfig().apiKey;
 }
 
-function setAiKey(key, provider) {
+function setAiKey(key, provider, model) {
   ensureSettingsTable();
   const clean = String(key || '').trim();
-  if (!clean) {
-    q.run("DELETE FROM app_settings WHERE k IN ('ai_api_key','ai_provider','gemini_api_key')");
+  const cleanModel = String(model || '').trim();
+  if (!clean && key !== undefined && key !== null) {
+    q.run("DELETE FROM app_settings WHERE k IN ('ai_api_key','ai_provider','ai_model','gemini_api_key')");
   } else {
+    const existing = getAiConfig();
+    const finalKey = clean || existing.apiKey;
+    if (!finalKey) return;
     const detected =
       provider === 'claude' || provider === 'gemini'
         ? provider
-        : clean.startsWith('sk-ant-')
+        : finalKey.startsWith('sk-ant-')
         ? 'claude'
         : 'gemini';
+    const finalModel =
+      cleanModel ||
+      (detected === 'claude' ? 'claude-sonnet-4-20250514' : 'gemini-3.5-flash');
     q.run(
       "INSERT INTO app_settings(k, v) VALUES ('ai_api_key', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-      clean
+      finalKey
     );
     q.run(
       "INSERT INTO app_settings(k, v) VALUES ('ai_provider', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
       detected
+    );
+    q.run(
+      "INSERT INTO app_settings(k, v) VALUES ('ai_model', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+      finalModel
     );
   }
 }
@@ -184,7 +199,7 @@ CHỈ TRẢ VỀ DUY NHẤT 1 OBJECT JSON HỢP LỆ (không markdown, không gi
 Mảng nào không có dữ liệu thì để mảng rỗng [].`;
 }
 
-async function callGemini(apiKey, systemPrompt, textBundle, binaryFiles) {
+async function callGemini(apiKey, systemPrompt, textBundle, binaryFiles, modelName) {
   const parts = [{ text: systemPrompt }];
   if (textBundle.trim()) {
     parts.push({ text: `DỮ LIỆU ĐẦU VÀO:\n${textBundle.slice(0, 90000)}` });
@@ -198,30 +213,42 @@ async function callGemini(apiKey, systemPrompt, textBundle, binaryFiles) {
     });
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+  const requested = modelName || 'gemini-3.5-flash';
+  const candidates = requested === 'gemini-2.5-flash' ? [requested] : [requested, 'gemini-2.5-flash'];
+  let lastErr = '';
 
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Gemini API lỗi (${resp.status}): ${errText.slice(0, 260)}`);
+  for (const model of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+
+    if (resp.status === 404 && model !== candidates[candidates.length - 1]) {
+      lastErr = await resp.text();
+      continue;
+    }
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Gemini API (${model}) lỗi (${resp.status}): ${errText.slice(0, 260)}`);
+    }
+
+    const json = await resp.json();
+    const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!raw) throw new Error('Gemini không trả về nội dung phân tích');
+    const parsed = extractJsonObject(raw);
+    parsed._usedModel = model;
+    return parsed;
   }
 
-  const json = await resp.json();
-  const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  if (!raw) throw new Error('Gemini không trả về nội dung phân tích');
-
-  const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  return JSON.parse(cleaned);
+  throw new Error(`Không tìm thấy model Gemini: ${lastErr.slice(0, 200)}`);
 }
 
 function extractJsonObject(raw) {
@@ -236,7 +263,7 @@ function extractJsonObject(raw) {
   return JSON.parse(candidate);
 }
 
-async function callClaude(apiKey, systemPrompt, textBundle, binaryFiles) {
+async function callClaude(apiKey, systemPrompt, textBundle, binaryFiles, modelName) {
   const content = [];
   for (const f of binaryFiles) {
     if (f.mimetype === 'application/pdf') {
@@ -266,7 +293,7 @@ async function callClaude(apiKey, systemPrompt, textBundle, binaryFiles) {
       : 'Hãy đọc kỹ tài liệu/hình ảnh đính kèm, trích xuất, tính toán và trả về duy nhất 1 object JSON hợp lệ theo đúng schema đã yêu cầu.',
   });
 
-  const model = process.env.CLAUDE_MODEL || 'claude-sonnet-4-20250514';
+  const model = modelName || process.env.CLAUDE_MODEL || 'claude-sonnet-4-20250514';
   const resp = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -580,10 +607,11 @@ async function analyzeWithAi(projectId, files, rawText, instruction) {
     const prompt = buildSystemPrompt(ctx, instruction);
     const aiRes =
       cfg.provider === 'claude'
-        ? await callClaude(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles)
-        : await callGemini(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles);
+        ? await callClaude(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles, cfg.model)
+        : await callGemini(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles, cfg.model);
     return {
       mode: cfg.provider,
+      model: aiRes._usedModel || cfg.model,
       summary: aiRes.summary || `${cfg.provider === 'claude' ? 'Claude AI' : 'Gemini AI'} đã hoàn tất phân tích & tính toán dữ liệu.`,
       calculations: Array.isArray(aiRes.calculations) ? aiRes.calculations : [],
       warnings: Array.isArray(aiRes.warnings) ? aiRes.warnings : [],
