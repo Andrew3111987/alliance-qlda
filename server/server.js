@@ -813,6 +813,46 @@ app.post('/api/p/:pid/schedule/bulk-adjust', auth, can('admin', 'manager'), wrap
   return out;
 }));
 
+// ---------- Liên kết & Tự động đồng bộ Google Sheets ----------
+const GS = require('./gsheetSync');
+app.get('/api/p/:pid/gsheets', auth, wrap((req) => GS.listLinks(pid(req))));
+app.post('/api/p/:pid/gsheets', auth, can('admin', 'manager'), wrap((req) => {
+  const row = GS.addLink(pid(req), req.user, req.body || {});
+  log(req.user, 'gsheet.add', row.name);
+  return row;
+}));
+app.delete('/api/p/:pid/gsheets/:id', auth, can('admin', 'manager'), wrap((req) => GS.deleteLink(pid(req), req.params.id)));
+app.post('/api/p/:pid/gsheets/:id/sync', auth, can('admin', 'manager', 'engineer'), async (req, res) => {
+  try {
+    const link = GS.listLinks(pid(req)).find((x) => x.id === +req.params.id);
+    if (!link) return res.status(404).json({ error: 'Không tìm thấy liên kết Google Sheet' });
+    const dry = Boolean(req.body?.dry);
+    const out = await GS.syncOneLink(pid(req), req.user, link, dry);
+    if (!dry) log(req.user, 'gsheet.sync', `${link.name}: ${out.summary}`);
+    return res.json(out);
+  } catch (e) {
+    console.error('GSheet sync error:', e);
+    return res.status(400).json({ error: e.message || 'Không thể đồng bộ Google Sheet' });
+  }
+});
+app.post('/api/p/:pid/gsheets/sync-all', auth, can('admin', 'manager'), async (req, res) => {
+  try {
+    const links = GS.listLinks(pid(req));
+    const results = [];
+    for (const link of links) {
+      try {
+        results.push(await GS.syncOneLink(pid(req), req.user, link, false));
+      } catch (err) {
+        results.push({ id: link.id, name: link.name, error: err.message });
+      }
+    }
+    log(req.user, 'gsheet.sync_all', `${results.length} sheets`);
+    return res.json({ ok: true, results });
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+});
+
 // ---------- Nhập số liệu & tính toán tự động bằng AI ----------
 const AI = require('./aiImport');
 app.get('/api/ai/status', auth, wrap(() => {

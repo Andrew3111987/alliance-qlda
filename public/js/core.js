@@ -80,7 +80,7 @@ const App = {
     ['gantt', '▬', 'Tiến độ CPM · Gantt'], ['weekly', '▦', 'Kế hoạch 3 tuần · PPC'], ['analysis', '◠', 'Phân tích & dự báo'],
     ['sec', '5 · Sản lượng & thanh toán'],
     ['qs', '₫', 'Sản lượng · Thanh toán (QS)'], ['vo', '±', 'Phát sinh (VO)'],
-    ['sec', 'Hệ thống'], ['ai', '✦', 'Nhập số liệu bằng AI'], ['import', '⇅', 'Nhập / xuất dữ liệu Excel'], ['admin', '⚙', 'Tài khoản & dự án'],
+    ['sec', 'Hệ thống'], ['ai', '✦', 'Nhập số liệu bằng AI'], ['gsheet', '⇵', 'Liên kết Google Sheet'], ['import', '⇅', 'Nhập / xuất dữ liệu Excel'], ['admin', '⚙', 'Tài khoản & dự án'],
   ],
   MNAV: [['dash', '◧', 'Tổng quan'], ['report', '✍', 'Báo cáo'], ['manpower', '☺', 'Nhân lực'], ['plans', '⌗', 'Mặt bằng'], ['more', '☰', 'Thêm']],
   navAllowed(key) {
@@ -88,7 +88,7 @@ const App = {
     if (key === 'portfolio') return u.party === 'contractor' && (u.role === 'admin' || ['BGĐ', 'PM'].includes(u.position));
     if (['qs', 'perf', 'vo'].includes(key)) return u.party !== 'sub';
     if (key === 'import') return ['admin', 'manager'].includes(u.role) && u.party === 'contractor';
-    if (key === 'ai') return ['admin', 'manager', 'engineer'].includes(u.role) && u.party === 'contractor';
+    if (key === 'ai' || key === 'gsheet') return ['admin', 'manager', 'engineer'].includes(u.role) && u.party === 'contractor';
     return true;
   },
   nav() {
