@@ -7,28 +7,55 @@ function ensureSettingsTable() {
   q.run('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, v TEXT)');
 }
 
-function getGeminiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
+function getAiConfig() {
+  const envClaude = (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || '').trim();
+  const envGemini = (process.env.GEMINI_API_KEY || '').trim();
+  let dbKey = '';
+  let dbProvider = '';
   try {
     ensureSettingsTable();
-    const row = q.get("SELECT v FROM app_settings WHERE k='gemini_api_key'");
-    return row?.v ? String(row.v).trim() : '';
-  } catch {
-    return '';
+    dbKey = String(q.get("SELECT v FROM app_settings WHERE k='ai_api_key'")?.v || q.get("SELECT v FROM app_settings WHERE k='gemini_api_key'")?.v || '').trim();
+    dbProvider = String(q.get("SELECT v FROM app_settings WHERE k='ai_provider'")?.v || '').trim();
+  } catch {}
+
+  if (dbKey) {
+    const provider = dbProvider || (dbKey.startsWith('sk-ant-') ? 'claude' : 'gemini');
+    return { apiKey: dbKey, provider, source: 'db' };
+  }
+  if (envClaude) return { apiKey: envClaude, provider: 'claude', source: 'env' };
+  if (envGemini) return { apiKey: envGemini, provider: 'gemini', source: 'env' };
+  return { apiKey: '', provider: 'none', source: 'none' };
+}
+
+function getGeminiKey() {
+  return getAiConfig().apiKey;
+}
+
+function setAiKey(key, provider) {
+  ensureSettingsTable();
+  const clean = String(key || '').trim();
+  if (!clean) {
+    q.run("DELETE FROM app_settings WHERE k IN ('ai_api_key','ai_provider','gemini_api_key')");
+  } else {
+    const detected =
+      provider === 'claude' || provider === 'gemini'
+        ? provider
+        : clean.startsWith('sk-ant-')
+        ? 'claude'
+        : 'gemini';
+    q.run(
+      "INSERT INTO app_settings(k, v) VALUES ('ai_api_key', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+      clean
+    );
+    q.run(
+      "INSERT INTO app_settings(k, v) VALUES ('ai_provider', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+      detected
+    );
   }
 }
 
 function setGeminiKey(key) {
-  ensureSettingsTable();
-  const clean = String(key || '').trim();
-  if (!clean) {
-    q.run("DELETE FROM app_settings WHERE k='gemini_api_key'");
-  } else {
-    q.run(
-      "INSERT INTO app_settings(k, v) VALUES ('gemini_api_key', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-      clean
-    );
-  }
+  setAiKey(key);
 }
 
 function num(v) {
@@ -195,6 +222,79 @@ async function callGemini(apiKey, systemPrompt, textBundle, binaryFiles) {
 
   const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
   return JSON.parse(cleaned);
+}
+
+function extractJsonObject(raw) {
+  const s = String(raw || '').trim();
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : s;
+  const first = candidate.indexOf('{');
+  const last = candidate.lastIndexOf('}');
+  if (first >= 0 && last > first) {
+    return JSON.parse(candidate.slice(first, last + 1));
+  }
+  return JSON.parse(candidate);
+}
+
+async function callClaude(apiKey, systemPrompt, textBundle, binaryFiles) {
+  const content = [];
+  for (const f of binaryFiles) {
+    if (f.mimetype === 'application/pdf') {
+      content.push({
+        type: 'document',
+        source: {
+          type: 'base64',
+          media_type: 'application/pdf',
+          data: f.buffer.toString('base64'),
+        },
+      });
+    } else if (f.mimetype.startsWith('image/')) {
+      content.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: f.mimetype,
+          data: f.buffer.toString('base64'),
+        },
+      });
+    }
+  }
+  content.push({
+    type: 'text',
+    text: textBundle.trim()
+      ? `DỮ LIỆU ĐẦU VÀO:\n${textBundle.slice(0, 90000)}\n\nHãy trả về duy nhất 1 object JSON hợp lệ theo đúng schema đã yêu cầu.`
+      : 'Hãy đọc kỹ tài liệu/hình ảnh đính kèm, trích xuất, tính toán và trả về duy nhất 1 object JSON hợp lệ theo đúng schema đã yêu cầu.',
+  });
+
+  const model = process.env.CLAUDE_MODEL || 'claude-sonnet-4-20250514';
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 8192,
+      temperature: 0.1,
+      system: systemPrompt,
+      messages: [{ role: 'user', content }],
+    }),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`Claude API lỗi (${resp.status}): ${errText.slice(0, 260)}`);
+  }
+
+  const json = await resp.json();
+  const raw = (json?.content || [])
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n');
+  if (!raw) throw new Error('Claude AI không trả về nội dung phân tích');
+  return extractJsonObject(raw);
 }
 
 // Bộ phân tích thông minh nội bộ (chạy ngay không cần API Key cho file Excel/CSV & văn bản báo cáo)
@@ -442,7 +542,7 @@ function fallbackSmartAnalyze(rawSheets, rawText, ctx) {
 
 async function analyzeWithAi(projectId, files, rawText, instruction) {
   const ctx = getProjectContext(projectId);
-  const apiKey = getGeminiKey();
+  const cfg = getAiConfig();
 
   const textParts = [];
   const rawSheets = [];
@@ -476,12 +576,15 @@ async function analyzeWithAi(projectId, files, rawText, instruction) {
     }
   }
 
-  if (apiKey) {
+  if (cfg.apiKey) {
     const prompt = buildSystemPrompt(ctx, instruction);
-    const aiRes = await callGemini(apiKey, prompt, textParts.join('\n\n'), binaryFiles);
+    const aiRes =
+      cfg.provider === 'claude'
+        ? await callClaude(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles)
+        : await callGemini(cfg.apiKey, prompt, textParts.join('\n\n'), binaryFiles);
     return {
-      mode: 'gemini',
-      summary: aiRes.summary || 'AI Gemini đã hoàn tất phân tích & tính toán dữ liệu.',
+      mode: cfg.provider,
+      summary: aiRes.summary || `${cfg.provider === 'claude' ? 'Claude AI' : 'Gemini AI'} đã hoàn tất phân tích & tính toán dữ liệu.`,
       calculations: Array.isArray(aiRes.calculations) ? aiRes.calculations : [],
       warnings: Array.isArray(aiRes.warnings) ? aiRes.warnings : [],
       tasks: Array.isArray(aiRes.tasks) ? aiRes.tasks : [],
@@ -497,7 +600,7 @@ async function analyzeWithAi(projectId, files, rawText, instruction) {
 
   if (binaryFiles.length && !rawSheets.length && !rawText?.trim()) {
     throw new Error(
-      'Để AI đọc trực tiếp file PDF hoặc Ảnh chụp bảng biểu, vui lòng nhập Gemini API Key miễn phí ở nút "Cấu hình Gemini API Key" phía trên!'
+      'Để AI đọc trực tiếp file PDF hoặc Ảnh chụp bảng biểu, vui lòng bấm "🔑 Cấu hình AI API Key" để nhập API Key của Claude (sk-ant-...) hoặc Gemini (AIza...)!'
     );
   }
 
@@ -826,7 +929,9 @@ function applyAiData(projectId, user, payload) {
 }
 
 module.exports = {
+  getAiConfig,
   getGeminiKey,
+  setAiKey,
   setGeminiKey,
   analyzeWithAi,
   applyAiData,

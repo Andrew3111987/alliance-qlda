@@ -1,10 +1,14 @@
 /* Nhập số liệu & tính toán tự động bằng AI (Excel, PDF, Ảnh chụp, Tin nhắn Zalo) */
 App.views.ai = async (page) => {
   const p = App.project;
-  const st = await App.api('/api/ai/status').catch(() => ({ hasKey: false, source: 'none' }));
+  const st = await App.api('/api/ai/status').catch(() => ({ hasKey: false, provider: 'none', source: 'none' }));
   let lastResult = null;
 
   const canKey = App.can('admin', 'manager');
+  const badgeText = (s) =>
+    s.hasKey
+      ? (s.provider === 'claude' ? '✦ Claude AI (Anthropic): Đã kết nối' : '✦ Gemini AI: Đã kết nối')
+      : '⚙ Chế độ nội bộ (chưa gắn AI Key)';
 
   page.innerHTML = `<div class="ph">
     <div>
@@ -13,8 +17,8 @@ App.views.ai = async (page) => {
     </div>
     <div class="sp"></div>
     <div class="btns">
-      <span id="ai-badge" class="chip ${st.hasKey ? 'g' : 'a'}">${st.hasKey ? '✦ Gemini AI: Đã kết nối' : '⚙ Chế độ nội bộ (chưa gắn Gemini Key)'}</span>
-      ${canKey ? '<button class="btn sm" id="ai-key-btn" type="button">🔑 Cấu hình Gemini API Key</button>' : ''}
+      <span id="ai-badge" class="chip ${st.hasKey ? 'g' : 'a'}">${badgeText(st)}</span>
+      ${canKey ? '<button class="btn sm" id="ai-key-btn" type="button">🔑 Cấu hình AI API Key (Claude / Gemini)</button>' : ''}
     </div>
   </div>
 
@@ -79,25 +83,41 @@ App.views.ai = async (page) => {
     lastResult = null;
   };
 
-  // Gemini API Key modal
+  // AI API Key modal (Claude or Gemini)
   if (canKey && $('#ai-key-btn')) {
     $('#ai-key-btn').onclick = () => {
-      const m = App.modal('Cấu hình Gemini API Key (Miễn phí)', `
-        <p class="small" style="margin-top:0">Gắn <b>Gemini API Key</b> để AI đọc hiểu sâu file <b>PDF, ảnh chụp bảng biểu, Excel tự do và tin nhắn Zalo</b>. Lấy key miễn phí trong 30 giây tại <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--pri);font-weight:600">aistudio.google.com/apikey</a>.</p>
+      const m = App.modal('Cấu hình AI API Key (Claude AI / Gemini AI)', `
+        <p class="small" style="margin-top:0">Hỗ trợ cả <b>Claude AI (Anthropic)</b> và <b>Gemini AI (Google)</b> — hệ thống tự động nhận diện theo mã khóa bạn dán vào:</p>
+        <ul class="small" style="margin:0 0 10px;padding-left:18px;line-height:1.7">
+          <li><b>Claude AI:</b> lấy key (<code>sk-ant-...</code>) tại <a href="https://console.anthropic.com/settings/keys" target="_blank" style="color:var(--pri);font-weight:600">console.anthropic.com</a></li>
+          <li><b>Gemini AI (Miễn phí):</b> lấy key (<code>AIzaSy...</code>) tại <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--pri);font-weight:600">aistudio.google.com/apikey</a></li>
+        </ul>
         <form id="kf">
-          <div class="field"><label>Gemini API Key</label><input name="key" type="password" placeholder="AIzaSy..." autocomplete="off"></div>
-          <p class="small muted">Để trống và bấm Lưu nếu muốn xóa key đã lưu.${st.source === 'env' ? ' (Lưu ý: hệ thống đang có sẵn biến môi trường GEMINI_API_KEY trên server.)' : ''}</p>
+          <div class="field">
+            <label>Nhà cung cấp AI</label>
+            <select name="provider">
+              <option value="">Tự động nhận diện theo API Key (khuyên dùng)</option>
+              <option value="claude" ${st.provider === 'claude' ? 'selected' : ''}>Claude AI (Anthropic — Claude Sonnet 4)</option>
+              <option value="gemini" ${st.provider === 'gemini' ? 'selected' : ''}>Gemini AI (Google — Gemini 2.5 Flash)</option>
+            </select>
+          </div>
+          <div class="field"><label>API Key</label><input name="key" type="password" placeholder="sk-ant-... hoặc AIzaSy..." autocomplete="off"></div>
+          <p class="small muted">Để trống ô API Key và bấm Lưu nếu muốn xóa key đã lưu.</p>
           <div class="btns"><button class="btn pri" type="submit">Lưu API Key</button></div>
         </form>
       `);
       $('#kf', m.el).onsubmit = async (ev) => {
         ev.preventDefault();
-        const key = new FormData(ev.target).get('key') || '';
-        const r = await App.guard(() => App.api('/api/ai/key', { method: 'POST', body: { key } }));
+        const fd = new FormData(ev.target);
+        const key = fd.get('key') || '';
+        const provider = fd.get('provider') || '';
+        const r = await App.guard(() => App.api('/api/ai/key', { method: 'POST', body: { key, provider } }));
         if (r) {
-          App.toast(r.hasKey ? 'Đã lưu Gemini API Key!' : 'Đã xóa API Key');
+          st.hasKey = r.hasKey;
+          st.provider = r.provider;
+          App.toast(r.hasKey ? `Đã kết nối ${r.provider === 'claude' ? 'Claude AI' : 'Gemini AI'}!` : 'Đã xóa API Key');
           $('#ai-badge').className = 'chip ' + (r.hasKey ? 'g' : 'a');
-          $('#ai-badge').textContent = r.hasKey ? '✦ Gemini AI: Đã kết nối' : '⚙ Chế độ nội bộ (chưa gắn Gemini Key)';
+          $('#ai-badge').textContent = badgeText(r);
           m.close();
         }
       };
@@ -156,7 +176,7 @@ App.views.ai = async (page) => {
     $('#ai-out').innerHTML = `<div class="card">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
         <div>
-          <h2 style="margin:0">Kết quả phân tích (${r.mode === 'gemini' ? '✦ Gemini AI' : '⚙ Phân tích nội bộ'})</h2>
+          <h2 style="margin:0">Kết quả phân tích (${r.mode === 'claude' ? '✦ Claude AI' : r.mode === 'gemini' ? '✦ Gemini AI' : '⚙ Phân tích nội bộ'})</h2>
           <p class="small" style="margin:4px 0 0">${esc(r.summary || '')}</p>
         </div>
         ${totalRecords > 0 ? `<button class="btn pri" id="ai-apply" type="button">✔ Xác nhận bổ sung ${totalRecords} bản ghi vào dự án</button>` : ''}

@@ -746,14 +746,15 @@ app.put('/api/p/:pid/materials/:id/steps', auth, wrap((req) => {
 
 // ---------- Nhập số liệu & tính toán tự động bằng AI ----------
 const AI = require('./aiImport');
-app.get('/api/ai/status', auth, wrap(() => ({
-  hasKey: Boolean(AI.getGeminiKey()),
-  source: process.env.GEMINI_API_KEY ? 'env' : (AI.getGeminiKey() ? 'db' : 'none'),
-})));
+app.get('/api/ai/status', auth, wrap(() => {
+  const cfg = AI.getAiConfig();
+  return { hasKey: Boolean(cfg.apiKey), provider: cfg.provider, source: cfg.source };
+}));
 app.post('/api/ai/key', auth, can('admin', 'manager'), wrap((req) => {
-  AI.setGeminiKey(req.body?.key || '');
-  log(req.user, 'ai.key', req.body?.key ? 'set' : 'clear');
-  return { ok: true, hasKey: Boolean(AI.getGeminiKey()) };
+  AI.setAiKey(req.body?.key || '', req.body?.provider || '');
+  const cfg = AI.getAiConfig();
+  log(req.user, 'ai.key', cfg.apiKey ? `set:${cfg.provider}` : 'clear');
+  return { ok: true, hasKey: Boolean(cfg.apiKey), provider: cfg.provider, source: cfg.source };
 }));
 app.post('/api/p/:pid/ai-import/analyze', auth, can('admin', 'manager', 'engineer'), upMem.array('files', 5), async (req, res) => {
   try {

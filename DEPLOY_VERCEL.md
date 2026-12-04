@@ -31,7 +31,7 @@ git push -u origin main
 2. Bấm **Add New… → Project** → chọn repo `alliance-qlda` → bấm **Import**.
 3. Mở mục **Environment Variables**, thêm:
    - `DATABASE_URL` = *(dán chuỗi Connection String từ Neon ở Bước 2 — bắt buộc)*
-   - `GEMINI_API_KEY` = *(tùy chọn — lấy miễn phí tại https://aistudio.google.com/apikey để dùng tính năng **Nhập số liệu bằng AI**; bạn cũng có thể nhập trực tiếp trên giao diện sau khi deploy)*
+   - `ANTHROPIC_API_KEY` (cho **Claude AI**) hoặc `GEMINI_API_KEY` (cho **Gemini AI**) — *(tùy chọn; bạn cũng có thể dán trực tiếp trên giao diện app sau khi deploy)*
 4. Kiểm tra trong **Build and Output Settings** (nếu cần): để mặc định (Vercel tự đọc `vercel.json`).
 5. Bấm **Deploy** → đợi khoảng 30–60 giây là xong!
 
