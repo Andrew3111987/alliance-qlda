@@ -1,19 +1,30 @@
-// Lớp dữ liệu SQLite (node:sqlite, có sẵn từ Node 22.13+)
+// Lớp dữ liệu SQLite (node:sqlite, có sẵn từ Node 22.13+) + hỗ trợ reload đồng bộ Cloud trên Vercel
 const path = require('path');
 const fs = require('fs');
 const { DatabaseSync } = require('node:sqlite');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const DATA_DIR =
+  process.env.DATA_DIR ||
+  (process.env.VERCEL ? '/tmp/qlda-data' : path.join(__dirname, '..', 'data'));
 fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
 
-const db = new DatabaseSync(path.join(DATA_DIR, 'congtruong.db'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+const DB_PATH = path.join(DATA_DIR, 'congtruong.db');
+const USE_CLOUD = Boolean(process.env.DATABASE_URL);
 
-db.exec(`
+let db = null;
+
+function initSchema(conn) {
+  conn.exec(
+    USE_CLOUD
+      ? 'PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;'
+      : 'PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;'
+  );
+
+  conn.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
-  full_name TEXT NOT NULL, party TEXT NOT NULL DEFAULT 'contractor', -- contractor|sub|pmcs|owner
-  role TEXT NOT NULL DEFAULT 'engineer', -- admin|manager|engineer|viewer
+  full_name TEXT NOT NULL, party TEXT NOT NULL DEFAULT 'contractor',
+  role TEXT NOT NULL DEFAULT 'engineer',
   trade TEXT, phone TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1,
   failed INTEGER NOT NULL DEFAULT 0, locked_until TEXT, created TEXT DEFAULT (datetime('now','+7 hours')));
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires TEXT NOT NULL);
@@ -85,37 +96,37 @@ CREATE TABLE IF NOT EXISTS payments (
   note TEXT, created_by INTEGER, created TEXT DEFAULT (datetime('now','+7 hours')));
 `);
 
-// Bổ sung cột cho quy trình Alliance (chạy được trên CSDL cũ)
-function addCol(t, c, def) { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); }
-addCol('users', 'position', 'TEXT');
-addCol('projects', 'contract_value', 'REAL DEFAULT 0');
-addCol('projects', 'package', 'TEXT');
-addCol('tasks', 'unit_price', 'REAL DEFAULT 0');
-addCol('tasks', 'phase', "TEXT DEFAULT 'mass'");
-addCol('rfis', 'area', 'TEXT');
-addCol('rfis', 'boq', 'TEXT');
-addCol('rfis', 'trade', 'TEXT');
-addCol('rfis', 'plan_date', 'TEXT');
-addCol('materials', 'type', "TEXT DEFAULT 'purchase'");
-addCol('materials', 'produced', 'REAL DEFAULT 0');
-addCol('materials', 'fat', 'TEXT');
-addCol('materials', 'fat_date', 'TEXT');
-addCol('materials', 'order_date', 'TEXT');
-addCol('materials', 'sub_ref', 'TEXT');
-addCol('materials', 'trade', 'TEXT');
-// 05 Production Tracking: số lượng ở từng khâu (Có vật tư 0% · Tạo phôi 60% · Hoàn thiện 95% · Đóng gói 100%), khu vực, đợt giao
-for (const c of ['st_mat', 'st_blank', 'st_finish', 'st_pack']) addCol('materials', c, 'REAL DEFAULT 0');
-for (const c of ['area', 'issue', 'drawing_date', 'prod_order_date', 'batches']) addCol('materials', c, 'TEXT');
-// 04 Procurement Tracking: mã phiếu yêu cầu/báo giá, mã HĐ NCC/TP, VT/NC/Trọn gói, 8 bước mua hàng, việc đang diễn ra
-for (const c of ['req_no', 'contract_no', 'scope', 'steps', 'status_note', 'category']) addCol('materials', c, 'TEXT');
-// 08 IPC Register: dòng tiền vào
-for (const c of ['label', 'plan_pay_date', 'plan_submit_date', 'plan_assess_date', 'plan_invoice_date']) addCol('payments', c, 'TEXT');
-for (const c of ['value_novat', 'advance_recovery', 'retention', 'plan_receive']) addCol('payments', c, 'REAL');
-// Thông tin hợp đồng / dự án theo GEN + IPC
-for (const c of ['contract_vat', 'advance_pct', 'retention_pct', 'retention_limit_pct', 'budget', 'pay_days']) addCol('projects', c, 'REAL');
-addCol('projects', 'sow', 'TEXT');
-addCol('tasks', 'category', 'TEXT'); // Fit-out / Built-in Fur / Loose Fur / MEP / Prelim
-db.exec(`
+  function addCol(t, c, def) {
+    if (!conn.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) {
+      conn.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+    }
+  }
+  addCol('users', 'position', 'TEXT');
+  addCol('projects', 'contract_value', 'REAL DEFAULT 0');
+  addCol('projects', 'package', 'TEXT');
+  addCol('tasks', 'unit_price', 'REAL DEFAULT 0');
+  addCol('tasks', 'phase', "TEXT DEFAULT 'mass'");
+  addCol('rfis', 'area', 'TEXT');
+  addCol('rfis', 'boq', 'TEXT');
+  addCol('rfis', 'trade', 'TEXT');
+  addCol('rfis', 'plan_date', 'TEXT');
+  addCol('materials', 'type', "TEXT DEFAULT 'purchase'");
+  addCol('materials', 'produced', 'REAL DEFAULT 0');
+  addCol('materials', 'fat', 'TEXT');
+  addCol('materials', 'fat_date', 'TEXT');
+  addCol('materials', 'order_date', 'TEXT');
+  addCol('materials', 'sub_ref', 'TEXT');
+  addCol('materials', 'trade', 'TEXT');
+  for (const c of ['st_mat', 'st_blank', 'st_finish', 'st_pack']) addCol('materials', c, 'REAL DEFAULT 0');
+  for (const c of ['area', 'issue', 'drawing_date', 'prod_order_date', 'batches']) addCol('materials', c, 'TEXT');
+  for (const c of ['req_no', 'contract_no', 'scope', 'steps', 'status_note', 'category']) addCol('materials', c, 'TEXT');
+  for (const c of ['label', 'plan_pay_date', 'plan_submit_date', 'plan_assess_date', 'plan_invoice_date']) addCol('payments', c, 'TEXT');
+  for (const c of ['value_novat', 'advance_recovery', 'retention', 'plan_receive']) addCol('payments', c, 'REAL');
+  for (const c of ['contract_vat', 'advance_pct', 'retention_pct', 'retention_limit_pct', 'budget', 'pay_days']) addCol('projects', c, 'REAL');
+  addCol('projects', 'sow', 'TEXT');
+  addCol('tasks', 'category', 'TEXT');
+
+  conn.exec(`
 CREATE TABLE IF NOT EXISTS vos (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, pmi TEXT, descr TEXT NOT NULL, si TEXT, status TEXT DEFAULT 'N',
   type TEXT DEFAULT 'V', category TEXT, rough REAL, submit_date TEXT, submitted REAL, qs_approved REAL, client_approved REAL,
@@ -130,14 +141,54 @@ CREATE TABLE IF NOT EXISTS perf_reports (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, date TEXT NOT NULL, data TEXT, updated_by INTEGER,
   updated TEXT DEFAULT (datetime('now','+7 hours')), UNIQUE(project_id, date));
 `);
+}
+
+function openDb() {
+  fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+  db = new DatabaseSync(DB_PATH);
+  initSchema(db);
+  return db;
+}
+
+function closeDb() {
+  if (db) {
+    try { db.close(); } catch {}
+    db = null;
+  }
+}
+
+function checkpoint() {
+  if (!db) return;
+  try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch {}
+}
+
+openDb();
 
 const q = {
   all: (sql, ...a) => db.prepare(sql).all(...a),
   get: (sql, ...a) => db.prepare(sql).get(...a),
   run: (sql, ...a) => db.prepare(sql).run(...a),
 };
+
 function tx(fn) {
   db.exec('BEGIN');
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
-module.exports = { db, q, tx, DATA_DIR };
+
+module.exports = {
+  get db() { return db; },
+  q,
+  tx,
+  DATA_DIR,
+  DB_PATH,
+  openDb,
+  closeDb,
+  checkpoint,
+};

@@ -4,7 +4,8 @@ const multer = require('multer');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
-const { q, tx, DATA_DIR } = require('./db');
+const { q, tx, DATA_DIR, DB_PATH, openDb, closeDb, checkpoint } = require('./db');
+const cloudSync = require('./cloudSync');
 const A = require('./analysis');
 
 const app = express();
@@ -20,6 +21,50 @@ const upload = multer({
 });
 
 app.use(express.json({ limit: '5mb' }));
+
+function seedIfEmpty() {
+  if (!q.get('SELECT id FROM users LIMIT 1')) {
+    console.log('CSDL trống — nạp dữ liệu mẫu…');
+    require('./seed')(hash);
+  }
+}
+
+// Đồng bộ tự động SQLite & tệp tải lên với Neon PostgreSQL (khi chạy trên Vercel với DATABASE_URL)
+if (cloudSync.enabled) {
+  app.use(async (req, res, next) => {
+    if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads')) return next();
+    try {
+      await cloudSync.pullDbIfNewer(DB_PATH, closeDb, openDb, seedIfEmpty);
+    } catch (e) {
+      console.error('Cloud pull error:', e);
+      return res.status(500).json({ error: 'Lỗi đồng bộ dữ liệu đám mây: ' + e.message });
+    }
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origJson = res.json.bind(res);
+      res.json = (body) => {
+        if (res.statusCode >= 400) return origJson(body);
+        (async () => {
+          try {
+            const uploaded = [];
+            if (req.file && req.file.filename && req.file.path) uploaded.push(req.file);
+            if (Array.isArray(req.files)) {
+              for (const f of req.files) if (f && f.filename && f.path) uploaded.push(f);
+            }
+            for (const f of uploaded) {
+              await cloudSync.saveUploadFile(f.filename, f.path, f.mimetype);
+            }
+            await cloudSync.pushDb(DB_PATH, checkpoint);
+          } catch (err) {
+            console.error('Cloud push error:', err);
+          }
+          origJson(body);
+        })();
+        return res;
+      };
+    }
+    next();
+  });
+}
 
 // ---------- Bảo mật: mật khẩu scrypt + phiên cookie ----------
 const hash = (pw) => { const s = crypto.randomBytes(16).toString('hex'); return s + ':' + crypto.scryptSync(pw, s, 64).toString('hex'); };
@@ -77,7 +122,19 @@ app.post('/api/me/password', auth, wrap((req) => {
 }));
 
 // File tải lên: chỉ người đã đăng nhập
-app.use('/uploads', auth, express.static(UP, { maxAge: '7d' }));
+// File tải lên: chỉ người đã đăng nhập (tự kéo từ Neon PostgreSQL nếu đang chạy trên Vercel)
+app.get('/uploads/:name', auth, async (req, res) => {
+  try {
+    const file = await cloudSync.getUploadFile(req.params.name, UP);
+    if (!file) return res.status(404).end();
+    if (file.mime) res.setHeader('Content-Type', file.mime);
+    res.setHeader('Cache-Control', 'private, max-age=604800');
+    return res.sendFile(file.path);
+  } catch (e) {
+    console.error('Upload fetch error:', e);
+    return res.status(500).end();
+  }
+});
 function saveFiles(req, ref_type, ref_id, tag) {
   for (const f of req.files || []) q.run('INSERT INTO files(project_id, ref_type, ref_id, tag, path, name, created_by) VALUES (?,?,?,?,?,?,?)', pid(req) || null, ref_type, ref_id, tag || f.fieldname, f.filename, f.originalname, req.user.id);
 }
@@ -694,6 +751,10 @@ app.get('/api/p/:pid/summary', auth, wrap((req) => require('./summary')(pid(req)
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
 app.get(/^\/(?!api|uploads).*/, (_, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
-if (!q.get('SELECT id FROM users LIMIT 1')) { console.log('CSDL trống — nạp dữ liệu mẫu…'); require('./seed')(hash); }
-app.listen(PORT, () => console.log(`Quản lý dự án chạy tại http://localhost:${PORT}`));
-module.exports = { hash };
+if (!cloudSync.enabled) {
+  seedIfEmpty();
+}
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`Quản lý dự án chạy tại http://localhost:${PORT}`));
+}
+module.exports = { app, hash };
