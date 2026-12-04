@@ -39,7 +39,7 @@ if (cloudSync.enabled) {
       console.error('Cloud pull error:', e);
       return res.status(500).json({ error: 'Lỗi đồng bộ dữ liệu đám mây: ' + e.message });
     }
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.endsWith('/ai-import/analyze')) {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !/\/(ai-import\/analyze|schedule\/preview|schedule\/boq-preview)$/.test(req.path)) {
       const origJson = res.json.bind(res);
       res.json = (body) => {
         if (res.statusCode >= 400) return origJson(body);
@@ -742,6 +742,31 @@ app.put('/api/p/:pid/materials/:id/steps', auth, wrap((req) => {
   const steps = (req.body.steps || []).slice(0, 8).map((x) => (x ? 1 : 0));
   q.run('UPDATE materials SET steps=?, status_note=?, contract_no=COALESCE(?, contract_no) WHERE id=?', JSON.stringify(steps), req.body.status_note || '', req.body.contract_no || null, +req.params.id);
   return { ok: true };
+}));
+
+// ---------- Tạo, lập & điều chỉnh tiến độ CPM theo mẫu chuẩn Alliance ----------
+const SB = require('./scheduleBuilder');
+app.get('/api/schedule/templates', auth, wrap(() => SB.TEMPLATES));
+app.post('/api/p/:pid/schedule/preview', auth, can('admin', 'manager'), wrap((req) => SB.generateFromTemplate(req.body || {})));
+app.post('/api/p/:pid/schedule/boq-preview', auth, can('admin', 'manager'), upMem.single('file'), wrap((req) => {
+  if (!req.file) throw new Error('Chưa chọn file BOQ Excel');
+  return SB.generateFromBoqBuffer(req.file.buffer, {
+    start: req.body?.start || A.today(),
+    factor: +(req.body?.factor || 1),
+    cal7: req.body?.cal7 !== '0',
+  });
+}));
+app.post('/api/p/:pid/schedule/apply', auth, can('admin', 'manager'), wrap((req) => {
+  const { tasks, mode } = req.body || {};
+  if (!Array.isArray(tasks) || !tasks.length) throw new Error('Danh sách công tác trống');
+  const out = SB.applyGeneratedTasks(pid(req), tasks, mode === 'append' ? 'append' : 'replace');
+  log(req.user, 'schedule.apply', `${mode || 'replace'} ${out.count} tasks`);
+  return out;
+}));
+app.post('/api/p/:pid/schedule/bulk-adjust', auth, can('admin', 'manager'), wrap((req) => {
+  const out = SB.bulkUpdateAndRecalc(pid(req), req.user, req.body || {});
+  log(req.user, 'schedule.adjust', { count: (req.body?.items || []).length, recalc: !!req.body?.recalcCpm, shift: req.body?.shiftDays || 0 });
+  return out;
 }));
 
 // ---------- Nhập số liệu & tính toán tự động bằng AI ----------
