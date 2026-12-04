@@ -9,7 +9,7 @@ App.views.records = async (page, qs) => {
   <div class="tabs"><button data-t="list" class="${tab === 'list' ? 'on' : ''}">Biên bản (${recs.length})</button><button data-t="itp" class="${tab === 'itp' ? 'on' : ''}">Mẫu checklist ITP</button></div><div id="tc"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => App.go('records?tab=' + b.dataset.t)));
   if ($('#nr')) $('#nr').onclick = () => newRecord(types);
-  if (tab === 'itp') return itpTab($('#tc'));
+  if (tab === 'itp') return itpTab($('#tc'), types);
   $('#tc').innerHTML = `<div class="filters"><select class="inp" id="ft"><option value="">Mọi loại</option>${Object.entries(types).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select>
     <select class="inp" id="fs"><option value="">Mọi trạng thái</option><option value="signing">Chờ ký</option><option value="done">Đã ký đủ</option></select></div>
     <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Số</th><th>Nội dung</th><th>Loại</th><th>Người lập</th><th>Ngày</th><th>Chữ ký</th></tr></thead><tbody id="tb"></tbody></table></div></div>`;
@@ -23,12 +23,13 @@ App.views.records = async (page, qs) => {
   draw();
 };
 
-async function newRecord(types) {
+async function newRecord(types, presetItpId) {
   const [itps, plans, tasks] = await Promise.all([App.api(App.P('/itps')), App.api(App.P('/plans')), App.tasks()]);
+  const preset = presetItpId ? itps.find((x) => x.id === +presetItpId) : null;
   const m = App.modal('Lập biên bản', `<form id="nf">
     <div class="field"><label>Loại biên bản</label><select name="type" required>${Object.entries(types).map(([k, v]) => `<option value="${k}">${v.name} — ký: ${v.signers.map((s) => s[1]).join(', ')}</option>`).join('')}</select></div>
-    <div class="field"><label>Nội dung / tiêu đề</label><input name="title" required placeholder="VD: Nghiệm thu khung trần — Khối A L3"></div>
-    <div class="row"><div class="field"><label>Checklist ITP</label><select name="itp_id"><option value="">— không dùng —</option>${itps.map((i) => `<option value="${i.id}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>Nội dung / tiêu đề</label><input name="title" required value="${preset ? esc('Nghiệm thu ' + preset.name) : ''}" placeholder="VD: Nghiệm thu khung trần — Khối A L3"></div>
+    <div class="row"><div class="field"><label>Checklist ITP (${itps.length} mẫu)</label><select name="itp_id"><option value="">— không dùng —</option>${itps.map((i) => `<option value="${i.id}" ${preset && preset.id === i.id ? 'selected' : ''}>${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Hạng mục liên quan</label><select name="task_id"><option value=""></option>${tasks.map((t) => `<option value="${t.id}">${esc(t.wbs)} · ${esc(t.name)}</option>`).join('')}</select></div></div>
     <div class="row"><div class="field"><label>Khu vực (mặt bằng)</label><select name="plan_id"><option value=""></option>${plans.map((p) => `<option value="${p.id}">${esc(p.block)} · ${esc(p.level)}${p.open ? ` — ${p.open} lỗi chưa đóng` : ''}</option>`).join('')}</select></div>
       <div class="field"><label>Vị trí cụ thể</label><input name="location"></div></div>
@@ -108,14 +109,68 @@ function signModal(r, signerId, needSave) {
   });
 }
 
-async function itpTab(el) {
+async function itpTab(el, types) {
   const itps = await App.api(App.P('/itps'));
-  el.innerHTML = `${App.can('admin', 'manager') ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="ni">＋ Mẫu ITP</button></div>' : ''}
-    <div class="grid g3">${itps.map((i) => `<div class="card"><h2>${esc(i.code)}<span class="sp"></span><span class="chip">${esc(i.trade)}</span></h2><div class="small" style="font-weight:600;margin:-6px 0 8px">${esc(i.name)}</div><ol class="small" style="padding-left:18px;margin:0;line-height:1.7">${i.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`).join('')}</div>`;
-  if ($('#ni')) $('#ni').onclick = () => {
-    const m = App.modal('Mẫu checklist ITP', `<form id="itf"><div class="row"><div class="field"><label>Mã</label><input name="code" required placeholder="ITP-ID-07"></div><div class="field"><label>Bộ môn</label><input name="trade" required></div></div>
-      <div class="field"><label>Tên</label><input name="name" required></div><div class="field"><label>Các mục kiểm tra (mỗi dòng một mục)</label><textarea name="items" style="min-height:160px" required></textarea></div></form>`,
-    { foot: '<button class="btn" data-close>Huỷ</button><button class="btn pri" id="is">Lưu</button>' });
-    $('#is', m.el).onclick = () => App.guard(async () => { const f = $('#itf', m.el); if (!f.reportValidity()) return; await App.api(App.P('/itps'), { method: 'POST', body: App.formData(f) }); m.close(); App.render(); });
+  const trades = [...new Set(itps.map((i) => i.trade).filter(Boolean))].sort();
+  const canEdit = App.can('admin', 'manager');
+  const canRec = App.can('admin', 'manager', 'engineer');
+
+  el.innerHTML = `<div class="filters" style="align-items:center;margin-bottom:12px">
+      <select class="inp" id="itp-tr"><option value="">Tất cả bộ môn (${itps.length} mẫu)</option>${trades.map((t) => `<option value="${esc(t)}">${esc(t)} (${itps.filter((i) => i.trade === t).length})</option>`).join('')}</select>
+      <input class="inp" id="itp-q" placeholder="Tìm theo tên hạng mục, mã ITP hoặc nội dung kiểm tra…" style="flex:1;min-width:180px">
+      ${canEdit ? '<button class="btn" id="itp-hb" type="button">↻ Đồng bộ Sổ tay chuẩn (66 mẫu)</button><button class="btn pri" id="ni" type="button">＋ Mẫu ITP mới</button>' : ''}
+    </div>
+    <div class="grid g3" id="itp-grid"></div>`;
+
+  const openEditModal = (it) => {
+    const m = App.modal(it ? `Sửa mẫu ${esc(it.code)}` : 'Thêm mẫu checklist ITP', `<form id="itf">
+      <div class="row"><div class="field"><label>Mã ITP</label><input name="code" required value="${esc(it?.code || '')}" placeholder="ITP-ST-59"></div>
+        <div class="field"><label>Bộ môn</label><input name="trade" required value="${esc(it?.trade || '')}" placeholder="Đồ gỗ / Trần vách / Sơn bả…"></div></div>
+      <div class="field"><label>Tên hạng mục tiêu chuẩn</label><input name="name" required value="${esc(it?.name || '')}"></div>
+      <div class="field"><label>Các tiêu chí kiểm tra chất lượng (mỗi dòng một tiêu chí)</label><textarea name="items" style="min-height:220px" required>${esc((it?.items || []).join('\n'))}</textarea></div></form>`,
+    { wide: true, foot: `${it ? '<button class="btn dan" id="idel">Xoá</button><span style="flex:1"></span>' : ''}<button class="btn" data-close>Huỷ</button><button class="btn pri" id="is">Lưu mẫu</button>` });
+    $('#is', m.el).onclick = () => App.guard(async () => {
+      const f = $('#itf', m.el); if (!f.reportValidity()) return;
+      await App.api(it ? `/api/itps/${it.id}` : App.P('/itps'), { method: it ? 'PUT' : 'POST', body: App.formData(f) });
+      m.close(); App.toast('Đã lưu mẫu ITP'); App.render();
+    });
+    if (it) $('#idel', m.el).onclick = () => App.guard(async () => {
+      if (!confirm(`Xoá mẫu ${it.code}?`)) return;
+      await App.api(`/api/itps/${it.id}`, { method: 'DELETE' });
+      m.close(); App.render();
+    });
   };
+
+  const draw = () => {
+    const tr = $('#itp-tr').value;
+    const q = $('#itp-q').value.trim().toLowerCase();
+    const list = itps.filter((i) => (!tr || i.trade === tr) && (!q || (i.code + ' ' + i.name + ' ' + i.trade + ' ' + i.items.join(' ')).toLowerCase().includes(q)));
+    $('#itp-grid').innerHTML = list.map((i) => {
+      const preview = i.items.slice(0, 5);
+      const more = i.items.length - preview.length;
+      return `<div class="card" style="display:flex;flex-direction:column">
+        <h2>${esc(i.code)}<span class="sp"></span><span class="chip">${esc(i.trade)}</span></h2>
+        <div class="small" style="font-weight:700;margin:-4px 0 8px;color:var(--ink)">${esc(i.name)} <span class="muted" style="font-weight:400">(${i.items.length} tiêu chí)</span></div>
+        <ol class="small" style="padding-left:18px;margin:0 0 10px;line-height:1.65;flex:1">${preview.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+        ${more > 0 ? `<details style="margin-bottom:10px"><summary class="small" style="cursor:pointer;color:var(--pri);font-weight:600">Xem thêm ${more} tiêu chí nữa…</summary><ol start="6" class="small" style="padding-left:18px;margin:6px 0 0;line-height:1.65">${i.items.slice(5).map((x) => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
+        <div class="btns" style="margin-top:auto">
+          ${canRec ? `<button class="btn sm pri" data-use="${i.id}" type="button">＋ Lập biên bản</button>` : ''}
+          ${canEdit ? `<button class="btn sm" data-edit="${i.id}" type="button">✎ Sửa</button>` : ''}
+        </div>
+      </div>`;
+    }).join('') || '<div class="card empty" style="grid-column:1/-1">Không tìm thấy mẫu ITP phù hợp</div>';
+
+    $$('[data-use]', $('#itp-grid')).forEach((b) => (b.onclick = () => newRecord(types, +b.dataset.use)));
+    $$('[data-edit]', $('#itp-grid')).forEach((b) => (b.onclick = () => openEditModal(itps.find((x) => x.id === +b.dataset.edit))));
+  };
+
+  $('#itp-tr').onchange = draw;
+  $('#itp-q').oninput = draw;
+  if ($('#ni')) $('#ni').onclick = () => openEditModal(null);
+  if ($('#itp-hb')) $('#itp-hb').onclick = () => App.guard(async () => {
+    const r = await App.api(App.P('/itps/load-handbook'), { method: 'POST' });
+    App.toast(`Đã đồng bộ Sổ tay Tiêu chuẩn Chất lượng: +${r.added} mới, ${r.updated} cập nhật (${r.total} mẫu)`);
+    App.render();
+  });
+  draw();
 }

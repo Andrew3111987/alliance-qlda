@@ -409,12 +409,56 @@ const RECORD_TYPES = {
   bg_khuvuc: { name: 'Bàn giao khu vực', signers: [['contractor', 'Nhà thầu'], ['pmcs', 'Tư vấn giám sát'], ['owner', 'Chủ đầu tư'], ['owner', 'Đơn vị vận hành']] },
 };
 app.get('/api/record-types', auth, wrap(() => RECORD_TYPES));
-app.get('/api/p/:pid/itps', auth, wrap((req) => q.all('SELECT * FROM itps WHERE project_id=? OR project_id IS NULL ORDER BY trade, code', pid(req)).map((i) => ({ ...i, items: JSON.parse(i.items || '[]') }))));
+let _handbookLoaded = false;
+function seedHandbookItps(force = false) {
+  if (_handbookLoaded && !force) return { added: 0, updated: 0 };
+  const list = require('./itpHandbook.json');
+  let added = 0, updated = 0;
+  tx(() => {
+    for (const it of list) {
+      const ex = q.get('SELECT id FROM itps WHERE code=? AND project_id IS NULL', it.code);
+      if (ex) {
+        if (force) {
+          q.run('UPDATE itps SET trade=?, name=?, items=? WHERE id=?', it.trade, it.name, JSON.stringify(it.items), ex.id);
+          updated++;
+        }
+      } else {
+        q.run('INSERT INTO itps(project_id, code, trade, name, items) VALUES (NULL,?,?,?,?)', it.code, it.trade, it.name, JSON.stringify(it.items));
+        added++;
+      }
+    }
+  });
+  _handbookLoaded = true;
+  return { added, updated, total: list.length };
+}
+
+app.get('/api/p/:pid/itps', auth, wrap((req) => {
+  const s = seedHandbookItps(false);
+  if (s.added > 0 && cloudSync.enabled) {
+    cloudSync.pushDb(DB_PATH, checkpoint).catch((e) => console.error('ITP sync err:', e));
+  }
+  return q.all('SELECT * FROM itps WHERE project_id=? OR project_id IS NULL ORDER BY code, trade', pid(req)).map((i) => ({ ...i, items: JSON.parse(i.items || '[]') }));
+}));
+app.post('/api/p/:pid/itps/load-handbook', auth, can('admin', 'manager'), wrap((req) => {
+  const r = seedHandbookItps(true);
+  log(req.user, 'itp.handbook', r);
+  return r;
+}));
 app.post('/api/p/:pid/itps', auth, can('admin', 'manager'), wrap((req) => {
   const b = req.body;
   const items = Array.isArray(b.items) ? b.items : String(b.items || '').split('\n').map((s) => s.trim()).filter(Boolean);
   const r = q.run('INSERT INTO itps(project_id, code, trade, name, items) VALUES (?,?,?,?,?)', pid(req), b.code, b.trade, b.name, JSON.stringify(items));
   return { id: r.lastInsertRowid };
+}));
+app.put('/api/itps/:id', auth, can('admin', 'manager'), wrap((req) => {
+  const b = req.body;
+  const items = Array.isArray(b.items) ? b.items : String(b.items || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  q.run('UPDATE itps SET code=?, trade=?, name=?, items=? WHERE id=?', b.code, b.trade, b.name, JSON.stringify(items), +req.params.id);
+  return { ok: true };
+}));
+app.delete('/api/itps/:id', auth, can('admin', 'manager'), wrap((req) => {
+  q.run('DELETE FROM itps WHERE id=?', +req.params.id);
+  return { ok: true };
 }));
 app.get('/api/p/:pid/records', auth, wrap((req) => q.all(`SELECT r.*, u.full_name creator,
    (SELECT COUNT(*) FROM record_signers s WHERE s.record_id=r.id) n_sign, (SELECT COUNT(*) FROM record_signers s WHERE s.record_id=r.id AND s.signed_at IS NOT NULL) n_signed
