@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: alliance-quan-ly-du-an
+    runtime: docker
+    region: singapore
+    plan: free
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: DATA_DIR
+        value: "/app/data"

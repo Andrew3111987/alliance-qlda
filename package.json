@@ -1,0 +1,20 @@
+{
+  "name": "congtruong-alliance",
+  "version": "1.0.0",
+  "description": "Phần mềm quản lý dự án nội thất",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "reset-demo": "node -e \"require('fs').rmSync('data',{recursive:true,force:true})\" && node server/server.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.22.3",
+    "multer": "^1.4.4",
+    "xlsx": "^0.18.5"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
