@@ -39,7 +39,7 @@ if (cloudSync.enabled) {
       console.error('Cloud pull error:', e);
       return res.status(500).json({ error: 'Lỗi đồng bộ dữ liệu đám mây: ' + e.message });
     }
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.endsWith('/ai-import/analyze')) {
       const origJson = res.json.bind(res);
       res.json = (body) => {
         if (res.statusCode >= 400) return origJson(body);
@@ -742,6 +742,37 @@ app.put('/api/p/:pid/materials/:id/steps', auth, wrap((req) => {
   const steps = (req.body.steps || []).slice(0, 8).map((x) => (x ? 1 : 0));
   q.run('UPDATE materials SET steps=?, status_note=?, contract_no=COALESCE(?, contract_no) WHERE id=?', JSON.stringify(steps), req.body.status_note || '', req.body.contract_no || null, +req.params.id);
   return { ok: true };
+}));
+
+// ---------- Nhập số liệu & tính toán tự động bằng AI ----------
+const AI = require('./aiImport');
+app.get('/api/ai/status', auth, wrap(() => ({
+  hasKey: Boolean(AI.getGeminiKey()),
+  source: process.env.GEMINI_API_KEY ? 'env' : (AI.getGeminiKey() ? 'db' : 'none'),
+})));
+app.post('/api/ai/key', auth, can('admin', 'manager'), wrap((req) => {
+  AI.setGeminiKey(req.body?.key || '');
+  log(req.user, 'ai.key', req.body?.key ? 'set' : 'clear');
+  return { ok: true, hasKey: Boolean(AI.getGeminiKey()) };
+}));
+app.post('/api/p/:pid/ai-import/analyze', auth, can('admin', 'manager', 'engineer'), upMem.array('files', 5), async (req, res) => {
+  try {
+    const rawText = req.body?.rawText || '';
+    const instruction = req.body?.instruction || '';
+    if ((!req.files || !req.files.length) && !rawText.trim()) {
+      return res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 file số liệu (Excel, PDF, Ảnh) hoặc dán nội dung báo cáo!' });
+    }
+    const result = await AI.analyzeWithAi(pid(req), req.files || [], rawText, instruction);
+    return res.json(result);
+  } catch (e) {
+    console.error('AI analyze error:', e);
+    return res.status(400).json({ error: e.message || 'Không thể phân tích file bằng AI' });
+  }
+});
+app.post('/api/p/:pid/ai-import/apply', auth, can('admin', 'manager', 'engineer'), wrap((req) => {
+  const out = AI.applyAiData(pid(req), req.user, req.body || {});
+  log(req.user, 'ai.import', out.stats);
+  return out;
 }));
 
 // ---------- Báo cáo tổng hợp (HTML in ra PDF) ----------

@@ -29,9 +29,9 @@ git push -u origin main
 ## Bước 3: Deploy trên Vercel Free (2 phút)
 1. Vào https://vercel.com → đăng nhập miễn phí bằng **GitHub** (gói **Hobby — Free**).
 2. Bấm **Add New… → Project** → chọn repo `alliance-qlda` → bấm **Import**.
-3. Mở mục **Environment Variables**, thêm **1 biến duy nhất**:
-   - Name: `DATABASE_URL`
-   - Value: *(dán chuỗi Connection String từ Neon ở Bước 2)*
+3. Mở mục **Environment Variables**, thêm:
+   - `DATABASE_URL` = *(dán chuỗi Connection String từ Neon ở Bước 2 — bắt buộc)*
+   - `GEMINI_API_KEY` = *(tùy chọn — lấy miễn phí tại https://aistudio.google.com/apikey để dùng tính năng **Nhập số liệu bằng AI**; bạn cũng có thể nhập trực tiếp trên giao diện sau khi deploy)*
 4. Kiểm tra trong **Build and Output Settings** (nếu cần): để mặc định (Vercel tự đọc `vercel.json`).
 5. Bấm **Deploy** → đợi khoảng 30–60 giây là xong!
 
