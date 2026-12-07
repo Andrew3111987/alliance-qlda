@@ -125,9 +125,7 @@ const App = {
             this.pid = info.id;
             localStorage.setItem('ct_pid', this.pid);
           } else {
-            // Mở link dự án → luôn hiện màn hình yêu cầu mật khẩu dự án
-            // (Nếu Quản trị tổng đang đăng nhập sẵn trên cùng trình duyệt, lưu tạm _adminMe để có nút vào nhanh)
-            if (this.me && !this.me.is_project_guest) this._adminMe = this.me;
+            // Mở link dự án → luôn yêu cầu nhập mật khẩu dự án
             this.me = null;
           }
         }
@@ -246,7 +244,6 @@ const App = {
           <h2>Dự án chưa đặt mật khẩu</h2>
           <div class="lg-proj-box"><span class="code">${esc(shareInfo.code)}</span><h3>${esc(shareInfo.name)}</h3><p>${esc(shareInfo.package || shareInfo.location || '')}</p></div>
           <p class="lg-sub" style="color:#a35a07">⚠ Dự án này chưa được thiết lập mật khẩu truy cập. Vui lòng liên hệ Quản trị tổng đặt mật khẩu trước khi chia sẻ.</p>
-          ${this._adminMe ? `<button type="button" class="lg-btn" id="lg-admin-direct">👑 Vào thẳng bằng quyền Quản trị tổng (${esc(this._adminMe.full_name)}) →</button>` : ''}
           <div class="lg-alt"><a id="lg-switch-admin">Đăng nhập bằng tài khoản Quản trị tổng →</a></div>
         </div>`;
       } else {
@@ -265,7 +262,6 @@ const App = {
           <label>Mật khẩu riêng của dự án</label>
           <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required autofocus placeholder="Nhập mật khẩu được chia sẻ"></div>
           <button class="lg-btn">Mở dự án ${esc(shareInfo.code)} <span>→</span></button>
-          ${this._adminMe ? `<div class="lg-alt" style="margin-top:12px"><a id="lg-admin-direct">👑 Đang đăng nhập Quản trị tổng (${esc(this._adminMe.full_name)}) — Vào thẳng không cần mật khẩu →</a></div>` : ''}
           <div class="lg-alt"><a id="lg-switch-admin">Bạn là Quản trị tổng? Đăng nhập link tổng →</a></div>
         </form>`;
       }
@@ -309,17 +305,6 @@ const App = {
     </div></div>`;
 
     $$('.lg-tabs button', app).forEach((b) => (b.onclick = () => this.renderLogin(app, b.dataset.tab)));
-    if ($('#lg-admin-direct', app) && this._adminMe && shareInfo) {
-      $('#lg-admin-direct', app).onclick = async () => {
-        this.me = this._adminMe;
-        this._adminMe = null;
-        this.pid = shareInfo.id;
-        localStorage.setItem('ct_pid', String(shareInfo.id));
-        history.replaceState(null, '', location.pathname + '#/dash');
-        await this.loadProjects();
-        this.render();
-      };
-    }
     if ($('#lg-switch-admin', app)) {
       $('#lg-switch-admin', app).onclick = () => {
         history.replaceState(null, '', location.pathname);
