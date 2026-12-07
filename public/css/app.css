@@ -258,6 +258,20 @@ table.t{width:100%;border-collapse:collapse}
 @media (max-width:900px){.kanban{grid-template-columns:1fr}}
 /* logo Alliance */
 .logo,.lg-logo{background:#fff!important;overflow:hidden}
+/* chế độ đăng nhập chia sẻ dự án kiểu Google Drive */
+.lg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f1f5f2;padding:5px;border-radius:12px;margin:16px 0 20px}
+.lg-tabs button{border:0;background:transparent;padding:10px 12px;border-radius:9px;font-size:13px;font-weight:700;color:var(--ink2);cursor:pointer;transition:.15s}
+.lg-tabs button.on{background:#fff;color:var(--g7);box-shadow:0 2px 6px rgba(0,0,0,.07)}
+.lg-proj-box{background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:14px;padding:14px 16px;margin:14px 0 18px}
+.lg-proj-box .code{display:inline-block;background:var(--g7);color:#fff;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;margin-bottom:6px}
+.lg-proj-box h3{margin:0 0 4px;font-size:17px;color:#0f2e1c}
+.lg-proj-box p{margin:0;font-size:13px;color:var(--ink2)}
+.lg-alt{margin-top:16px;text-align:center;font-size:13px;color:var(--ink3)}
+.lg-alt a{color:var(--g7);font-weight:600;cursor:pointer;text-decoration:underline}
+.proj-locked{display:flex;align-items:center;gap:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;padding:6px 12px;border-radius:9px;font-size:13px;font-weight:700;max-width:460px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-box{background:#f8faf9;border:1.5px solid #d7e0da;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.share-url{display:flex;gap:8px;align-items:center;margin-top:6px}
+.share-url input{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#fff;color:var(--ink);border:1px solid #cfd8d2;border-radius:8px;padding:8px 10px}
 .logo img,.lg-logo img{width:86%;height:86%;object-fit:contain;display:block}
 .lg-full{display:none}
 .rep-logo img{height:52px;width:auto;display:block}

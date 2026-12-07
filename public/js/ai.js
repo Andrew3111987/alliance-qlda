@@ -4,7 +4,7 @@ App.views.ai = async (page) => {
   const st = await App.api('/api/ai/status').catch(() => ({ hasKey: false, provider: 'none', model: '', source: 'none' }));
   let lastResult = null;
 
-  const canKey = App.can('admin', 'manager');
+  const canKey = App.canManageProjects();
   const badgeText = (s) =>
     s.hasKey
       ? (s.provider === 'claude' ? `✦ Claude AI (${s.model || 'Sonnet 4'})` : `✦ Gemini AI (${s.model || 'gemini-3.5-flash'})`)

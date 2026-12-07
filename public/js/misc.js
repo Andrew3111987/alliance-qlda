@@ -337,6 +337,134 @@ App.views.qs = async (page) => {
   })));
 };
 
+/* ---------- Chia sẻ dự án kiểu Google Drive (Link riêng + Mật khẩu riêng) ---------- */
+async function shareProjectModal(p, onDone) {
+  if (!p?.id) return;
+  const info = await App.api(`/api/p/${p.id}/share`);
+  const makeRandPass = () => {
+    const pre = String(info.code || 'ALL').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'ALL';
+    const num = Math.floor(1000 + Math.random() * 9000);
+    return `${pre}@${num}`;
+  };
+  const buildLink = (tok) => `${location.origin}/?p=${encodeURIComponent(tok)}`;
+  let cur = { ...info };
+  let justSetPass = '';
+
+  const m = App.modal(`🔗 Chia sẻ dự án — ${esc(info.code)}`, '<div id="shm-body"></div>', { wide: true });
+  const renderBody = () => {
+    const link = buildLink(cur.share_token);
+    const roleText = cur.share_role === 'viewer' ? 'Chỉ xem (không sửa dữ liệu)' : 'Kiểm tra & Cập nhật dữ liệu';
+    $('#shm-body', m.el).innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <span class="chip ${cur.share_enabled ? 'g' : 'r'}">${cur.share_enabled ? '🟢 Link đang bật' : '🔴 Link đang khoá'}</span>
+        <span class="chip ${cur.has_password ? 'g' : 'a'}">${cur.has_password ? '🔒 Đã đặt mật khẩu riêng' : '⚠ Chưa đặt mật khẩu'}</span>
+        <span class="chip b">${cur.share_role === 'viewer' ? '👁 Chỉ xem' : '✎ Kiểm tra & Cập nhật'}</span>
+        <span class="small muted">(${cur.active_sessions || 0} phiên đang mở bằng link)</span>
+      </div>
+      <div class="share-box">
+        <div class="small" style="font-weight:700;color:var(--ink2)">Đường link riêng của dự án ${esc(cur.code)} — ${esc(cur.name)}</div>
+        <div class="share-url">
+          <input id="sh-url" readonly value="${esc(link)}" onclick="this.select()">
+          <button class="btn pri sm" id="sh-copy" type="button">📋 Copy link</button>
+          <button class="btn sm" id="sh-zalo" type="button">💬 Copy tin gửi Zalo</button>
+        </div>
+        <div class="small muted" style="margin-top:6px">Người nhận mở đúng link này và nhập mật khẩu dự án bên dưới. Họ chỉ thấy & cập nhật đúng dữ liệu của dự án <b>${esc(cur.code)}</b>, không thấy các dự án khác.</div>
+      </div>
+      ${justSetPass ? `<div class="hint" style="background:#ecfdf5;border:1px solid #86efac;margin-bottom:14px">
+        <b>✅ Đã lưu mật khẩu dự án mới:</b> <code style="font-size:15px;font-weight:700;background:#fff;padding:2px 8px;border-radius:6px;border:1px solid #bbf7d0">${esc(justSetPass)}</code>
+        <button class="btn sm" id="sh-copy-pw" type="button" style="margin-left:8px">Copy mật khẩu</button>
+        <div class="small muted" style="margin-top:4px">Bấm <b>"💬 Copy tin gửi Zalo"</b> ở trên để copy trọn bộ (Link + Mã dự án + Mật khẩu) gửi cho nhóm thi công dự án này.</div>
+      </div>` : ''}
+      <form id="sh-form">
+        <div class="row">
+          <div class="field">
+            <label>Trạng thái chia sẻ link</label>
+            <select name="share_enabled">
+              <option value="1" ${cur.share_enabled ? 'selected' : ''}>🟢 Cho phép truy cập bằng link + mật khẩu</option>
+              <option value="0" ${!cur.share_enabled ? 'selected' : ''}>🔴 Tạm khoá link (chặn mọi truy cập mới & đăng xuất ngay)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Quyền khi vào bằng link dự án</label>
+            <select name="share_role">
+              <option value="manager" ${cur.share_role !== 'viewer' ? 'selected' : ''}>✎ Kiểm tra & Cập nhật dữ liệu (Báo cáo, Tiến độ, ITP, Hồ sơ…)</option>
+              <option value="viewer" ${cur.share_role === 'viewer' ? 'selected' : ''}>👁 Chỉ xem (Chủ đầu tư / TVGS kiểm tra, không sửa dữ liệu)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>${cur.has_password ? 'Đổi mật khẩu mới cho dự án (để trống nếu giữ nguyên mật khẩu hiện tại)' : 'Đặt mật khẩu riêng cho dự án * (bắt buộc để mở link)'}</label>
+          <div style="display:flex;gap:8px">
+            <input name="password" id="sh-pw" placeholder="VD: ${esc(cur.code)}@2026 (tối thiểu 4 ký tự)" autocomplete="new-password" style="flex:1">
+            <button class="btn" id="sh-gen" type="button">🎲 Tạo ngẫu nhiên</button>
+          </div>
+          <div class="small muted" style="margin-top:4px">Khi đổi mật khẩu, các thiết bị đang đăng nhập cũ vào dự án này sẽ tự động bị đăng xuất để đảm bảo bảo mật.</div>
+        </div>
+        <div class="btns" style="margin-top:14px">
+          <button class="btn pri" type="submit">💾 Lưu cài đặt chia sẻ</button>
+          <button class="btn" id="sh-regen" type="button" title="Tạo đường link ngẫu nhiên mới — đường link cũ sẽ hết hiệu lực ngay lập tức">↻ Đổi đường link mới</button>
+          ${cur.active_sessions > 0 ? '<button class="btn dan" id="sh-kick" type="button">🚪 Đăng xuất tất cả phiên đang mở</button>' : ''}
+          <span style="flex:1"></span>
+          <button class="btn" data-close type="button">Đóng</button>
+        </div>
+      </form>`;
+
+    $('#sh-copy', m.el).onclick = async () => {
+      await navigator.clipboard.writeText(link).catch(() => {});
+      App.toast('Đã copy đường link dự án!');
+    };
+    $('#sh-zalo', m.el).onclick = async () => {
+      const msg = `📁 DỰ ÁN: ${cur.code} — ${cur.name}\n🔗 Link truy cập: ${link}\n🔑 Mật khẩu dự án: ${justSetPass || '(nhập mật khẩu đã được cấp)'}\n👤 Quyền: ${roleText}\n(Chỉ cần mở link, nhập Họ tên và Mật khẩu dự án để kiểm tra & cập nhật dữ liệu)`;
+      await navigator.clipboard.writeText(msg).catch(() => {});
+      App.toast('Đã copy tin nhắn chia sẻ — dán trực tiếp vào Zalo/Email!');
+    };
+    if ($('#sh-copy-pw', m.el)) {
+      $('#sh-copy-pw', m.el).onclick = async () => {
+        await navigator.clipboard.writeText(justSetPass).catch(() => {});
+        App.toast('Đã copy mật khẩu dự án!');
+      };
+    }
+    $('#sh-gen', m.el).onclick = () => { $('#sh-pw', m.el).value = makeRandPass(); };
+    $('#sh-form', m.el).onsubmit = (e) => {
+      e.preventDefault();
+      App.guard(async () => {
+        const fd = App.formData(e.target);
+        const pw = String(fd.password || '').trim();
+        const res = await App.api(`/api/p/${p.id}/share`, {
+          method: 'PUT',
+          body: {
+            share_enabled: fd.share_enabled === '1',
+            share_role: fd.share_role,
+            password: pw || undefined,
+          },
+        });
+        cur = res;
+        if (pw) justSetPass = pw;
+        await App.loadProjects();
+        App.toast(pw ? 'Đã cập nhật mật khẩu & cài đặt chia sẻ dự án!' : 'Đã lưu cài đặt chia sẻ!');
+        renderBody();
+        if (onDone) onDone();
+      });
+    };
+    $('#sh-regen', m.el).onclick = () => App.guard(async () => {
+      if (!confirm('Tạo đường link mới? Đường link cũ đã gửi trước đây sẽ KHÔNG còn truy cập được nữa!')) return;
+      cur = await App.api(`/api/p/${p.id}/share`, { method: 'PUT', body: { regenerate: true } });
+      await App.loadProjects();
+      App.toast('Đã tạo đường link chia sẻ mới (link cũ đã vô hiệu hóa)!');
+      renderBody();
+      if (onDone) onDone();
+    });
+    if ($('#sh-kick', m.el)) {
+      $('#sh-kick', m.el).onclick = () => App.guard(async () => {
+        cur = await App.api(`/api/p/${p.id}/share`, { method: 'PUT', body: { revoke_sessions: true } });
+        App.toast('Đã đăng xuất toàn bộ phiên đang mở qua link của dự án này!');
+        renderBody();
+      });
+    }
+  };
+  renderBody();
+}
+
 /* ---------- Tổng quan các dự án (BGĐ) ---------- */
 function projectModal(p, onDone) {
   const isNew = !p || !p.id;
@@ -370,27 +498,43 @@ function projectModal(p, onDone) {
       <div class="field"><label>Các khối / khu vực (cách nhau dấu phẩy)</label><input name="blocks" value="${v('blocks')}" placeholder="VD: Tháp A, Tháp B, Khu Public"></div>
       <div class="field"><label>Các tầng (cách nhau dấu phẩy)</label><input name="levels" value="${v('levels')}" placeholder="VD: L1, L2, L3, L4"></div>
     </div>
+    <div class="row">
+      <div class="field"><label>${isNew ? '🔒 Mật khẩu riêng cho dự án (giống Drive)' : '🔒 Đổi mật khẩu dự án (để trống nếu giữ nguyên)'}</label>
+        <div style="display:flex;gap:6px"><input name="access_pass" id="pm-pw" placeholder="VD: DA26041@2026" autocomplete="new-password" style="flex:1"><button class="btn sm" id="pm-gen" type="button">🎲 Ngẫu nhiên</button></div>
+      </div>
+      ${isNew ? `<div class="field"><label>Quyền khi vào qua link chia sẻ</label><select name="share_role"><option value="manager">✎ Kiểm tra & Cập nhật dữ liệu</option><option value="viewer">👁 Chỉ xem</option></select></div>` : ''}
+    </div>
     <div class="field"><label>Ghi chú phạm vi công việc (SOW)</label><textarea name="sow" rows="2" placeholder="Mô tả ngắn phạm vi Fit-out, Built-in, Loose…">${v('sow')}</textarea></div>
   </form>`, {
     wide: true,
-    foot: `${!isNew ? '<button class="btn dan" id="pm-del" type="button">🗑 Xoá dự án</button><span style="flex:1"></span>' : ''}<button class="btn" data-close>Huỷ</button><button class="btn pri" id="pm-save" type="button">${isNew ? 'Tạo dự án' : 'Lưu thay đổi'}</button>`,
+    foot: `${!isNew ? '<button class="btn dan" id="pm-del" type="button">🗑 Xoá dự án</button><button class="btn" id="pm-share" type="button">🔗 Chia sẻ & Mật khẩu</button><span style="flex:1"></span>' : ''}<button class="btn" data-close>Huỷ</button><button class="btn pri" id="pm-save" type="button">${isNew ? 'Tạo dự án' : 'Lưu thay đổi'}</button>`,
   });
 
+  if ($('#pm-gen', m.el)) {
+    $('#pm-gen', m.el).onclick = () => {
+      const code = ($('#pmf [name=code]', m.el).value || 'ALL').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'ALL';
+      $('#pm-pw', m.el).value = `${code}@${Math.floor(1000 + Math.random() * 9000)}`;
+    };
+  }
+  if (!isNew && $('#pm-share', m.el)) {
+    $('#pm-share', m.el).onclick = () => { m.close(); shareProjectModal(p, onDone); };
+  }
   $('#pm-save', m.el).onclick = () => App.guard(async () => {
     const f = $('#pmf', m.el);
     if (!f.reportValidity()) return;
     const data = App.formData(f);
+    let created = null;
     if (isNew) {
-      const r = await App.api('/api/projects', { method: 'POST', body: data });
-      App.pid = r.id;
-      localStorage.setItem('ct_pid', r.id);
+      created = await App.api('/api/projects', { method: 'POST', body: data });
+      App.pid = created.id;
+      localStorage.setItem('ct_pid', created.id);
     } else {
       await App.api(`/api/p/${p.id}`, { method: 'PUT', body: data });
     }
     await App.loadProjects();
     App.cache = {};
     m.close();
-    App.toast(isNew ? 'Đã tạo dự án mới!' : 'Đã cập nhật thông tin dự án!');
+    App.toast(isNew ? 'Đã tạo dự án mới với đường link chia sẻ riêng!' : 'Đã cập nhật thông tin dự án!');
     if (onDone) onDone(); else App.render();
   });
 
@@ -410,14 +554,14 @@ function projectModal(p, onDone) {
 App.views.portfolio = async (page) => {
   const [rows, fullProjects] = await Promise.all([App.api('/api/portfolio'), App.api('/api/projects')]);
   const byId = new Map(fullProjects.map((x) => [x.id, x]));
-  const canEdit = App.can('admin', 'manager');
+  const canEdit = App.canManageProjects();
   const demoCount = fullProjects.filter((x) => String(x.code || '').startsWith('DEMO')).length;
   const tot = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
 
   page.innerHTML = `<div class="ph">
     <div>
       <h1>Tổng quan các dự án</h1>
-      <p>Dành cho Ban giám đốc / PM — theo dõi tổng hợp và tạo, điều chỉnh hoặc xoá thông tin từng dự án.</p>
+      <p>Dành cho Quản trị tổng / BGĐ — theo dõi tất cả dự án, lấy đường link chia sẻ & đặt mật khẩu riêng cho từng dự án.</p>
     </div>
     <div class="sp"></div>
     <div class="btns">
@@ -431,15 +575,21 @@ App.views.portfolio = async (page) => {
     <div class="card kpi"><div class="l">Sản lượng lũy kế</div><div class="v">${vnd(tot('done'))}</div><div class="s">${pct(tot('done') / (tot('contract') || 1), 1)}</div></div>
     <div class="card kpi"><div class="l">Đã thu / được duyệt</div><div class="v">${vnd(tot('paid'))}</div><div class="s">được duyệt ${vnd(tot('approved'))}</div></div>
   </div>
-  <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Dự án</th><th>Tiến độ thực tế / KH</th><th class="right">SPI(t)</th><th class="right">Dự báo xong</th><th class="right">Sản lượng</th><th class="right">Đã thu</th><th class="right">Lỗi A</th><th class="right">HS quá hạn</th><th class="right">Đơn hàng trễ</th><th class="right">Nhân lực</th>${canEdit ? '<th class="right">Thao tác</th>' : ''}</tr></thead><tbody>
-    ${rows.map((r) => `<tr class="click" data-id="${r.id}"><td><b>${esc(r.code)}</b><div class="small">${esc(r.name)}</div><div class="small muted">${esc(r.package || '')}</div></td>
+  <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Dự án</th><th>Tiến độ thực tế / KH</th><th class="right">SPI(t)</th><th class="right">Dự báo xong</th><th class="right">Sản lượng</th><th class="right">Đã thu</th><th class="right">Lỗi A</th><th class="right">HS quá hạn</th><th class="right">Đơn hàng trễ</th><th class="right">Nhân lực</th>${canEdit ? '<th class="right">Chia sẻ & Thao tác</th>' : ''}</tr></thead><tbody>
+    ${rows.map((r) => {
+      const fp = byId.get(r.id);
+      const pwBadge = fp?.has_password
+        ? (fp.share_enabled ? '<span class="chip g" style="font-size:10px">🔒 Đã đặt MK</span>' : '<span class="chip r" style="font-size:10px">🔴 Khoá link</span>')
+        : '<span class="chip a" style="font-size:10px">⚠ Chưa đặt MK</span>';
+      return `<tr class="click" data-id="${r.id}"><td><b>${esc(r.code)}</b> ${pwBadge}<div class="small">${esc(r.name)}</div><div class="small muted">${esc(r.package || '')}</div></td>
       <td style="min-width:130px">${progBar(r.ev, r.pv, r.spi < 0.9)}<div class="small muted">${pct(r.ev)} / ${pct(r.pv)}</div></td>
       <td class="right"><span class="chip ${r.spi >= 0.98 ? 'g' : r.spi >= 0.9 ? 'a' : 'r'}">${r.spi.toFixed(2)}</span></td>
       <td class="right small">${vnDate(r.forecast)}<div style="${r.slip > 0 ? 'color:var(--red)' : ''}">${r.slip > 0 ? 'trễ ' + r.slip + ' ngày' : 'đúng hạn'}</div></td>
       <td class="right num">${vnd(r.done)}<div class="small muted">${pct(r.done / (r.contract || 1))} HĐ</div></td><td class="right num">${vnd(r.paid)}</td>
       <td class="right ${r.catA ? '' : 'muted'}" style="${r.catA ? 'color:var(--red);font-weight:700' : ''}">${r.catA}</td><td class="right" style="${r.sub_over ? 'color:var(--red);font-weight:700' : ''}">${r.sub_over}</td>
       <td class="right" style="${r.ord_late ? 'color:var(--red);font-weight:700' : ''}">${r.ord_late}</td><td class="right num">${r.man}</td>
-      ${canEdit ? `<td class="right nowrap"><button class="btn sm" data-pedit="${r.id}" type="button">✎ Sửa</button> ${rows.length > 1 ? `<button class="btn sm dan" data-pdel="${r.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
+      ${canEdit ? `<td class="right nowrap"><button class="btn sm pri" data-pshare="${r.id}" type="button">🔗 Chia sẻ</button> <button class="btn sm" data-pedit="${r.id}" type="button">✎ Sửa</button> ${rows.length > 1 ? `<button class="btn sm dan" data-pdel="${r.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`;
+    }).join('')}</tbody></table></div></div>`;
 
   $$('tr[data-id]', page).forEach((tr) => (tr.onclick = () => { App.pid = +tr.dataset.id; localStorage.setItem('ct_pid', App.pid); App.go('dash'); }));
   if (canEdit) {
@@ -454,6 +604,10 @@ App.views.portfolio = async (page) => {
         App.render();
       });
     }
+    $$('[data-pshare]', page).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      shareProjectModal(byId.get(+b.dataset.pshare), () => App.render());
+    }));
     $$('[data-pedit]', page).forEach((b) => (b.onclick = (e) => {
       e.stopPropagation();
       projectModal(byId.get(+b.dataset.pedit));
@@ -564,34 +718,69 @@ App.views.summary = async (page, qs) => {
 /* ---------- Quản trị ---------- */
 const POSITIONS = ['BGĐ', 'PM', 'CHT', 'Kỹ sư', 'QA/QC', 'QS', 'Xưởng', 'Mua hàng', 'Phòng mẫu', 'Thầu phụ', 'TVGS', 'CĐT', 'Vận hành'];
 App.views.admin = async (page, qs) => {
-  const tab = qs.get('tab') || 'users';
-  const isAdmin = App.can('admin');
-  page.innerHTML = `<div class="ph"><div><h1>Tài khoản & dự án</h1><p>Tài khoản theo bên (Alliance · Thầu phụ · TVGS · Chủ đầu tư) và chức danh (BGĐ, PM, CHT, Kỹ sư, QA/QC, QS, Xưởng, Mua hàng, Phòng mẫu…).</p></div></div>
-    <div class="tabs"><button data-t="users" class="${tab === 'users' ? 'on' : ''}">Thành viên</button><button data-t="project" class="${tab === 'project' ? 'on' : ''}">Dự án</button><button data-t="me" class="${tab === 'me' ? 'on' : ''}">Mật khẩu của tôi</button>${isAdmin ? `<button data-t="audit" class="${tab === 'audit' ? 'on' : ''}">Nhật ký</button>` : ''}</div><div id="ac"></div>`;
+  const tab = qs.get('tab') || 'project';
+  const isAdmin = App.can('admin') && !App.me.is_project_guest;
+  page.innerHTML = `<div class="ph"><div><h1>Dự án, Link chia sẻ & Quản trị tổng</h1><p>Mỗi dự án có 1 đường link & mật khẩu riêng (giống Google Drive). Tài khoản Quản trị tổng (<b>${esc(App.me.username)}</b>) đăng nhập được vào tất cả các dự án.</p></div></div>
+    <div class="tabs"><button data-t="project" class="${tab === 'project' ? 'on' : ''}">🔗 Dự án & Link chia sẻ</button><button data-t="users" class="${tab === 'users' ? 'on' : ''}">👑 Tài khoản Quản trị</button><button data-t="me" class="${tab === 'me' ? 'on' : ''}">🔑 Mật khẩu của tôi</button>${isAdmin ? `<button data-t="audit" class="${tab === 'audit' ? 'on' : ''}">Nhật ký</button>` : ''}</div><div id="ac"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => App.go('admin?tab=' + b.dataset.t)));
   const el = $('#ac');
   if (tab === 'users') {
     App.cache.users = null;
     const users = await App.users();
-    el.innerHTML = `${isAdmin ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="nu">＋ Thành viên</button></div>' : ''}<div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Bên</th><th>Quyền</th><th>Bộ môn</th><th>Trạng thái</th></tr></thead><tbody>
-      ${users.map((u) => `<tr class="${isAdmin ? 'click' : ''}" data-id="${u.id}"><td><b>${esc(u.full_name)}</b></td><td>${esc(u.username)}</td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${PARTY[u.party]}</td><td>${ROLE[u.role]}</td><td class="small">${esc(u.trade || '')}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã nghỉ</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
-    if (isAdmin) { $('#nu').onclick = () => userModal(); $$('tr[data-id]').forEach((tr) => (tr.onclick = () => userModal(users.find((u) => u.id === +tr.dataset.id)))); }
+    const demoActive = users.filter((u) => u.active && u.id !== App.me.id && ['bgd','cht','ks.tran','ks.son','ks.da','ks.go','qaqc','qs','xuong','muahang','phongmau','thauphu','tvgs','cdt','vanhanh'].includes(u.username)).length;
+    el.innerHTML = `<div class="hint" style="margin-bottom:12px">
+        <b>👑 Mô hình phân quyền gọn sạch kiểu Google Drive:</b> Chỉ giữ tài khoản <b>Quản trị tổng</b> (truy cập được TẤT CẢ dự án). Còn từng nhóm dự án sẽ dùng <b>Link chia sẻ + Mật khẩu riêng</b> ở tab <b>"🔗 Dự án & Link chia sẻ"</b> để chỉ vào đúng dự án của họ.
+      </div>
+      ${isAdmin ? `<div class="btns" style="margin-bottom:12px">
+        <button class="btn pri" id="nu">＋ Thêm tài khoản Quản trị tổng</button>
+        ${demoActive ? `<button class="btn dan" id="dis-demo" type="button">🔒 Khoá ${demoActive} tài khoản mẫu cũ (chỉ giữ Quản trị tổng)</button>` : '<span class="chip g">✓ Đã khoá toàn bộ tài khoản mẫu cũ</span>'}
+      </div>` : ''}
+      <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Quyền truy cập</th><th>Trạng thái</th></tr></thead><tbody>
+      ${users.map((u) => `<tr class="${isAdmin ? 'click' : ''}" data-id="${u.id}"><td><b>${esc(u.full_name)}</b> ${u.role === 'admin' ? '<span class="chip g">Quản trị tổng · Tất cả dự án</span>' : ''}</td><td><code>${esc(u.username)}</code></td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${ROLE[u.role]} · ${PARTY[u.party]}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã khoá</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    if (isAdmin) {
+      $('#nu').onclick = () => userModal();
+      if ($('#dis-demo')) {
+        $('#dis-demo').onclick = () => App.guard(async () => {
+          if (!confirm(`Khoá toàn bộ ${demoActive} tài khoản mẫu cũ (mật khẩu 123456) để chỉ tài khoản Quản trị tổng vào được tất cả dự án?`)) return;
+          const r = await App.api('/api/users/disable-demo', { method: 'POST' });
+          App.toast(`Đã khoá ${r.disabled} tài khoản mẫu cũ!`);
+          App.render();
+        });
+      }
+      $$('tr[data-id]').forEach((tr) => (tr.onclick = () => userModal(users.find((u) => u.id === +tr.dataset.id))));
+    }
   } else if (tab === 'project') {
-    const canManage = App.can('admin', 'manager');
+    const canManage = App.canManageProjects();
     const projs = await App.api('/api/projects');
     el.innerHTML = `${canManage ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="ap-new" type="button">＋ Tạo dự án mới</button></div>' : ''}
       <div class="card" style="padding:0"><div class="tw"><table class="t">
-        <thead><tr><th>Mã & Tên dự án</th><th>Gói thầu / Chủ đầu tư</th><th>Thời gian</th><th class="right">Giá trị HĐ</th>${canManage ? '<th class="right">Thao tác</th>' : ''}</tr></thead>
-        <tbody>${projs.map((p) => `<tr style="${p.id === App.pid ? 'background:#f0fdf4' : ''}">
-          <td><b>${esc(p.code)}</b> ${p.id === App.pid ? '<span class="chip g">Đang chọn</span>' : ''}<div class="small">${esc(p.name)}</div><div class="small muted">${esc(p.location || '')}</div></td>
-          <td class="small"><div>${esc(p.package || '—')}</div><div class="muted">${esc(p.client || '')}</div></td>
-          <td class="small nowrap">${vnDate(p.start)} → ${vnDate(p.finish)}</td>
+        <thead><tr><th>Mã & Tên dự án</th><th>Link chia sẻ riêng (giống Drive)</th><th>Bảo mật & Quyền</th><th class="right">Giá trị HĐ</th>${canManage ? '<th class="right">Thao tác</th>' : ''}</tr></thead>
+        <tbody>${projs.map((p) => {
+          const link = App.projectLink(p);
+          return `<tr style="${p.id === App.pid ? 'background:#f0fdf4' : ''}">
+          <td><b>${esc(p.code)}</b> ${p.id === App.pid ? '<span class="chip g">Đang chọn</span>' : ''}<div class="small">${esc(p.name)}</div><div class="small muted">${vnDate(p.start)} → ${vnDate(p.finish)}${p.location ? ' · ' + esc(p.location) : ''}</div></td>
+          <td class="small" style="min-width:220px">
+            <div style="display:flex;gap:6px;align-items:center">
+              <code style="font-size:11.5px;background:#f4f7f5;padding:3px 7px;border-radius:6px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block" title="${esc(link)}">${esc(link)}</code>
+              <button class="btn sm" data-acopy="${esc(link)}" type="button">📋</button>
+            </div>
+          </td>
+          <td class="small">
+            <div>${p.has_password ? (p.share_enabled ? '<span class="chip g">🔒 Đã đặt mật khẩu</span>' : '<span class="chip r">🔴 Link tạm khoá</span>') : '<span class="chip a">⚠ Chưa đặt mật khẩu</span>'}</div>
+            <div class="muted" style="margin-top:3px">${p.share_role === 'viewer' ? '👁 Chỉ xem' : '✎ Kiểm tra & Cập nhật'}</div>
+          </td>
           <td class="right num">${vnd(p.contract_value || 0)}</td>
-          ${canManage ? `<td class="right nowrap"><button class="btn sm" data-ae="${p.id}" type="button">✎ Sửa</button> ${projs.length > 1 ? `<button class="btn sm dan" data-ad="${p.id}" type="button">Xoá</button>` : ''}</td>` : ''}
-        </tr>`).join('')}</tbody>
+          ${canManage ? `<td class="right nowrap"><button class="btn sm pri" data-ashare="${p.id}" type="button">🔗 Chia sẻ & MK</button> <button class="btn sm" data-ae="${p.id}" type="button">✎ Sửa</button> ${projs.length > 1 ? `<button class="btn sm dan" data-ad="${p.id}" type="button">Xoá</button>` : ''}</td>` : ''}
+        </tr>`;
+        }).join('')}</tbody>
       </table></div></div>`;
+    $$('[data-acopy]', el).forEach((b) => (b.onclick = async () => {
+      await navigator.clipboard.writeText(b.dataset.acopy).catch(() => {});
+      App.toast('Đã copy đường link chia sẻ dự án!');
+    }));
     if (canManage) {
       $('#ap-new').onclick = () => projectModal(null);
+      $$('[data-ashare]', el).forEach((b) => (b.onclick = () => shareProjectModal(projs.find((x) => x.id === +b.dataset.ashare), () => App.render())));
       $$('[data-ae]', el).forEach((b) => (b.onclick = () => projectModal(projs.find((x) => x.id === +b.dataset.ae))));
       $$('[data-ad]', el).forEach((b) => (b.onclick = () => {
         const p = projs.find((x) => x.id === +b.dataset.ad);
@@ -607,8 +796,12 @@ App.views.admin = async (page, qs) => {
       }));
     }
   } else if (tab === 'me') {
-    el.innerHTML = `<div class="card" style="max-width:420px"><form id="mf"><div class="field"><label>Mật khẩu hiện tại</label><input type="password" name="old" required></div><div class="field"><label>Mật khẩu mới (≥ 6 ký tự)</label><input type="password" name="new" minlength="6" required></div><button class="btn pri">Đổi mật khẩu</button></form></div>`;
-    $('#mf').onsubmit = (e) => { e.preventDefault(); App.guard(async () => { await App.api('/api/me/password', { method: 'POST', body: App.formData(e.target) }); e.target.reset(); App.toast('Đã đổi mật khẩu'); }); };
+    el.innerHTML = `<div class="card" style="max-width:440px">
+      <h3 style="margin-top:0">Đổi mật khẩu tài khoản Quản trị tổng (${esc(App.me.username)})</h3>
+      <p class="small muted">Khuyến nghị đổi mật khẩu mặc định ngay để bảo vệ quyền truy cập toàn bộ dự án.</p>
+      <form id="mf"><div class="field"><label>Mật khẩu hiện tại</label><input type="password" name="old" required></div><div class="field"><label>Mật khẩu mới (≥ 6 ký tự)</label><input type="password" name="new" minlength="6" required></div><button class="btn pri">Đổi mật khẩu</button></form>
+    </div>`;
+    $('#mf').onsubmit = (e) => { e.preventDefault(); App.guard(async () => { await App.api('/api/me/password', { method: 'POST', body: App.formData(e.target) }); e.target.reset(); App.toast('Đã đổi mật khẩu Quản trị tổng thành công!'); }); };
   } else if (tab === 'audit') {
     const rows = await App.api('/api/audit');
     el.innerHTML = `<div class="card" style="padding:0"><div class="tw"><table class="t small"><thead><tr><th>Thời điểm</th><th>Người</th><th>Thao tác</th><th>Chi tiết</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="nowrap">${esc(r.at)}</td><td>${esc(r.full_name || '')}</td><td>${esc(r.action)}</td><td style="word-break:break-all">${esc(r.detail)}</td></tr>`).join('')}</tbody></table></div></div>`;

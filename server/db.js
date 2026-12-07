@@ -124,6 +124,13 @@ CREATE TABLE IF NOT EXISTS payments (
   for (const c of ['value_novat', 'advance_recovery', 'retention', 'plan_receive']) addCol('payments', c, 'REAL');
   for (const c of ['contract_vat', 'advance_pct', 'retention_pct', 'retention_limit_pct', 'budget', 'pay_days']) addCol('projects', c, 'REAL');
   addCol('projects', 'sow', 'TEXT');
+  addCol('projects', 'share_token', 'TEXT');
+  addCol('projects', 'access_pass', 'TEXT');
+  addCol('projects', 'share_enabled', 'INTEGER DEFAULT 1');
+  addCol('projects', 'share_role', "TEXT DEFAULT 'manager'");
+  addCol('sessions', 'scoped_project_id', 'INTEGER');
+  addCol('sessions', 'guest_name', 'TEXT');
+  addCol('sessions', 'guest_role', 'TEXT');
   addCol('tasks', 'category', 'TEXT');
 
   conn.exec(`

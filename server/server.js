@@ -66,27 +66,106 @@ if (cloudSync.enabled) {
   });
 }
 
-// ---------- Bảo mật: mật khẩu scrypt + phiên cookie ----------
+// ---------- Bảo mật: mật khẩu scrypt + phiên cookie + link chia sẻ riêng từng dự án ----------
 const hash = (pw) => { const s = crypto.randomBytes(16).toString('hex'); return s + ':' + crypto.scryptSync(pw, s, 64).toString('hex'); };
-const verify = (pw, h) => { const [s, k] = h.split(':'); const a = crypto.scryptSync(pw, s, 64); return crypto.timingSafeEqual(a, Buffer.from(k, 'hex')); };
+const verify = (pw, h) => {
+  if (!h || !String(h).includes(':')) return false;
+  const [s, k] = String(h).split(':');
+  const a = crypto.scryptSync(pw, s, 64);
+  const b = Buffer.from(k, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
 const cookie = (req, name) => (req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).find((c) => c[0] === name)?.[1];
+
+const makeShareToken = (code) => {
+  const slug = String(code || 'duan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 16) || 'duan';
+  return `${slug}-${crypto.randomBytes(4).toString('hex')}`;
+};
+function ensureShareSetup() {
+  let guest = q.get("SELECT id FROM users WHERE username='_project_member'");
+  if (!guest) {
+    const r = q.run(
+      "INSERT INTO users(username, pass, full_name, party, role, position, active) VALUES ('_project_member',?,'Thành viên dự án','contractor','manager','Dự án',0)",
+      hash(crypto.randomBytes(24).toString('hex'))
+    );
+    guest = { id: r.lastInsertRowid };
+  }
+  const missing = q.all("SELECT id, code FROM projects WHERE share_token IS NULL OR share_token = ''");
+  for (const p of missing) {
+    q.run('UPDATE projects SET share_token=?, share_enabled=COALESCE(share_enabled,1), share_role=COALESCE(share_role,?) WHERE id=?', makeShareToken(p.code), 'manager', p.id);
+  }
+  return guest.id;
+}
+function projectPublicCols(p) {
+  if (!p) return null;
+  const { access_pass, ...rest } = p;
+  return {
+    ...rest,
+    has_password: Boolean(access_pass && String(access_pass).includes(':')),
+    share_enabled: p.share_enabled === 0 ? 0 : 1,
+    share_role: p.share_role || 'manager',
+  };
+}
+const loginFailMap = new Map();
 
 function auth(req, res, next) {
   const tok = cookie(req, 'ct_sess') || (req.headers.authorization || '').replace('Bearer ', '');
-  const s = tok && q.get("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires > datetime('now') AND u.active=1", tok);
+  const s = tok && q.get(
+    "SELECT s.scoped_project_id, s.guest_name, s.guest_role, u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires > datetime('now') AND (u.active=1 OR s.scoped_project_id IS NOT NULL)",
+    tok
+  );
   if (!s) return res.status(401).json({ error: 'Chưa đăng nhập' });
-  delete s.pass; req.user = s; next();
+  delete s.pass;
+  if (s.scoped_project_id) {
+    const proj = q.get('SELECT id, code, name, share_enabled, share_role, access_pass FROM projects WHERE id=?', s.scoped_project_id);
+    if (!proj || proj.share_enabled === 0 || !proj.access_pass) {
+      q.run('DELETE FROM sessions WHERE token=?', tok);
+      return res.status(401).json({ error: 'Link chia sẻ dự án đã bị khoá hoặc đổi mật khẩu — vui lòng đăng nhập lại' });
+    }
+    const role = proj.share_role === 'viewer' ? 'viewer' : (s.guest_role === 'viewer' ? 'viewer' : 'manager');
+    req.user = {
+      id: s.id,
+      username: `link:${proj.code}`,
+      full_name: s.guest_name || `Thành viên ${proj.code}`,
+      party: 'contractor',
+      role,
+      position: role === 'viewer' ? 'Chỉ xem dự án' : 'Thành viên dự án',
+      scoped_project_id: proj.id,
+      scoped_project_code: proj.code,
+      scoped_project_name: proj.name,
+      is_project_guest: true,
+    };
+    if (req.params.pid !== undefined && +req.params.pid !== proj.id) {
+      return res.status(403).json({ error: 'Phiên đăng nhập này chỉ được phép truy cập dự án được chia sẻ' });
+    }
+  } else {
+    s.is_project_guest = false;
+    s.scoped_project_id = null;
+    req.user = s;
+  }
+  next();
 }
 const can = (...roles) => (req, res, next) => (roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'Không đủ quyền' }));
+const noGuest = (req, res, next) => (req.user.is_project_guest ? res.status(403).json({ error: 'Chỉ tài khoản Quản trị tổng mới thực hiện được thao tác này' }) : next());
+function assertItemProject(req, table, id) {
+  if (!req.user?.scoped_project_id) return;
+  const row = q.get(`SELECT project_id FROM ${table} WHERE id=?`, +id);
+  if (!row || row.project_id !== req.user.scoped_project_id) {
+    const err = new Error('Không có quyền truy cập dữ liệu của dự án khác');
+    err.status = 403;
+    throw err;
+  }
+}
 const isContractor = (u) => u.party === 'contractor';
 const log = (u, action, detail) => q.run('INSERT INTO audit(user_id, action, detail) VALUES (?,?,?)', u?.id || null, action, typeof detail === 'string' ? detail : JSON.stringify(detail));
 const pid = (req) => +req.params.pid;
 const now = () => new Date(Date.now() + 7 * 3600000).toISOString().replace('T', ' ').slice(0, 19);
-const wrap = (fn) => (req, res) => { try { const r = fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); } catch (e) { console.error(e); res.status(400).json({ error: e.message }); } };
+const wrap = (fn) => (req, res) => { try { const r = fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); } catch (e) { console.error(e); res.status(e.status || 400).json({ error: e.message }); } };
 
 app.post('/api/login', wrap((req, res) => {
   const { username, password } = req.body || {};
-  const un = String(username || '').trim().toLowerCase(); const u = q.get('SELECT * FROM users WHERE (username=? OR lower(email)=?) AND active=1', un, un);
+  const un = String(username || '').trim().toLowerCase();
+  const u = q.get("SELECT * FROM users WHERE username!='_project_member' AND (username=? OR lower(email)=?) AND active=1", un, un);
   if (!u) return res.status(401).json({ error: 'Sai tài khoản hoặc mật khẩu' });
   if (u.locked_until && u.locked_until > now()) return res.status(423).json({ error: 'Tài khoản tạm khoá do nhập sai nhiều lần, thử lại sau 15 phút' });
   if (!verify(String(password || ''), u.pass)) {
@@ -95,15 +174,80 @@ app.post('/api/login', wrap((req, res) => {
     return res.status(401).json({ error: 'Sai tài khoản hoặc mật khẩu' });
   }
   q.run('UPDATE users SET failed=0, locked_until=NULL WHERE id=?', u.id);
+  const oldTok = cookie(req, 'ct_sess');
+  if (oldTok) q.run('DELETE FROM sessions WHERE token=?', oldTok);
   const tok = crypto.randomBytes(32).toString('hex');
-  q.run("INSERT INTO sessions VALUES (?,?,datetime('now','+30 days'))", tok, u.id);
+  q.run("INSERT INTO sessions(token, user_id, expires, scoped_project_id, guest_name, guest_role) VALUES (?,?,datetime('now','+30 days'),NULL,NULL,NULL)", tok, u.id);
   res.setHeader('Set-Cookie', `ct_sess=${tok}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax`);
   log(u, 'login', '');
   return { ok: true };
 }));
-// Thẻ chọn nhanh tài khoản ở trang đăng nhập — chỉ hiện khi đang dùng dữ liệu giả lập (tắt bằng DEMO_LOGIN=0)
+
+// Thông tin công khai của link chia sẻ dự án (chỉ trả tên/mã dự án & trạng thái khoá, KHÔNG trả dữ liệu)
+app.get('/api/share/:token', wrap((req, res) => {
+  ensureShareSetup();
+  const raw = String(req.params.token || '').trim();
+  const p = q.get('SELECT id, code, name, package, client, location, share_token, share_enabled, share_role, access_pass FROM projects WHERE share_token=? OR lower(code)=?', raw, raw.toLowerCase());
+  if (!p) return res.status(404).json({ error: 'Đường link dự án không tồn tại hoặc đã bị đổi link mới' });
+  return {
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    package: p.package || '',
+    client: p.client || '',
+    location: p.location || '',
+    share_token: p.share_token,
+    share_enabled: p.share_enabled === 0 ? 0 : 1,
+    share_role: p.share_role || 'manager',
+    has_password: Boolean(p.access_pass && String(p.access_pass).includes(':')),
+  };
+}));
+
+// Đăng nhập riêng vào 1 dự án bằng Link chia sẻ (hoặc Mã dự án) + Mật khẩu dự án
+app.post('/api/login-project', wrap((req, res) => {
+  const guestUid = ensureShareSetup();
+  const b = req.body || {};
+  let raw = String(b.token || b.code || '').trim();
+  // Nếu người dùng dán nguyên đường link dạng https://.../?p=abc-123 thì tự trích token
+  const m = raw.match(/[?&]p=([^&#\s]+)/i);
+  if (m) raw = decodeURIComponent(m[1]).trim();
+  const password = String(b.password || '');
+  const fullName = String(b.full_name || '').trim().slice(0, 80);
+  if (!raw) return res.status(400).json({ error: 'Vui lòng nhập mã dự án hoặc mở đúng đường link chia sẻ' });
+  const p = q.get('SELECT * FROM projects WHERE share_token=? OR lower(code)=?', raw, raw.toLowerCase());
+  if (!p) return res.status(404).json({ error: 'Không tìm thấy dự án — kiểm tra lại link chia sẻ hoặc mã dự án' });
+  if (p.share_enabled === 0) return res.status(403).json({ error: 'Link chia sẻ dự án này đang tạm khoá bởi Quản trị tổng' });
+  if (!p.access_pass) return res.status(403).json({ error: 'Dự án này chưa được đặt mật khẩu truy cập — liên hệ Quản trị tổng' });
+
+  const failKey = `${p.id}:${req.ip || 'x'}`;
+  const failRec = loginFailMap.get(failKey);
+  if (failRec && failRec.until > Date.now()) {
+    return res.status(423).json({ error: 'Nhập sai mật khẩu dự án quá nhiều lần — vui lòng thử lại sau 10 phút' });
+  }
+  if (!verify(password, p.access_pass)) {
+    const cnt = (failRec?.count || 0) + 1;
+    loginFailMap.set(failKey, { count: cnt, until: cnt >= 6 ? Date.now() + 10 * 60000 : 0 });
+    return res.status(401).json({ error: 'Mật khẩu dự án không đúng' });
+  }
+  loginFailMap.delete(failKey);
+
+  const oldTok = cookie(req, 'ct_sess');
+  if (oldTok) q.run('DELETE FROM sessions WHERE token=?', oldTok);
+  const tok = crypto.randomBytes(32).toString('hex');
+  const displayName = fullName || `Thành viên ${p.code}`;
+  const role = p.share_role === 'viewer' ? 'viewer' : 'manager';
+  q.run(
+    "INSERT INTO sessions(token, user_id, expires, scoped_project_id, guest_name, guest_role) VALUES (?,?,datetime('now','+30 days'),?,?,?)",
+    tok, guestUid, p.id, displayName, role
+  );
+  res.setHeader('Set-Cookie', `ct_sess=${tok}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax`);
+  log({ id: guestUid }, 'project.login', `${p.code} (${displayName} · ${role})`);
+  return { ok: true, project_id: p.id, code: p.code, name: p.name };
+}));
+
+// Thẻ chọn nhanh tài khoản ở trang đăng nhập — chỉ hiện khi bật DEMO_LOGIN=1 (mặc định gọn sạch cho chế độ chia sẻ dự án)
 app.get('/api/login-hints', wrap(() => {
-  if (process.env.DEMO_LOGIN === '0' || !q.get("SELECT id FROM projects WHERE code LIKE 'DEMO%'")) return { demo: false, users: [] };
+  if (process.env.DEMO_LOGIN !== '1' || !q.get("SELECT id FROM projects WHERE code LIKE 'DEMO%'")) return { demo: false, users: [] };
   const p = q.get("SELECT name FROM projects WHERE code LIKE 'DEMO%'");
   return { demo: true, project: p.name, users: q.all("SELECT username, full_name, party, role, position FROM users WHERE active=1 AND username IN ('bgd','andrew','cht','ks.tran','qaqc','qs','xuong','muahang','phongmau','thauphu','tvgs','cdt') ORDER BY id") };
 }));
@@ -113,7 +257,7 @@ app.post('/api/logout', auth, wrap((req, res) => {
   return { ok: true };
 }));
 app.get('/api/me', auth, wrap((req) => req.user));
-app.post('/api/me/password', auth, wrap((req) => {
+app.post('/api/me/password', auth, noGuest, wrap((req) => {
   const u = q.get('SELECT pass FROM users WHERE id=?', req.user.id);
   if (!verify(req.body.old || '', u.pass)) throw new Error('Mật khẩu cũ không đúng');
   if (String(req.body.new || '').length < 6) throw new Error('Mật khẩu mới tối thiểu 6 ký tự');
@@ -121,10 +265,14 @@ app.post('/api/me/password', auth, wrap((req) => {
   return { ok: true };
 }));
 
-// File tải lên: chỉ người đã đăng nhập
-// File tải lên: chỉ người đã đăng nhập (tự kéo từ Neon PostgreSQL nếu đang chạy trên Vercel)
+// File tải lên: chỉ người đã đăng nhập (và nếu là phiên chia sẻ dự án thì chỉ được mở file thuộc đúng dự án đó)
 app.get('/uploads/:name', auth, async (req, res) => {
   try {
+    if (req.user.scoped_project_id) {
+      const f = q.get('SELECT project_id FROM files WHERE path=? AND project_id=?', req.params.name, req.user.scoped_project_id)
+        || q.get('SELECT project_id FROM plans WHERE path=? AND project_id=?', req.params.name, req.user.scoped_project_id);
+      if (!f) return res.status(403).json({ error: 'Không có quyền xem tệp của dự án khác' });
+    }
     const file = await cloudSync.getUploadFile(req.params.name, UP);
     if (!file) return res.status(404).end();
     if (file.mime) res.setHeader('Content-Type', file.mime);
@@ -141,15 +289,20 @@ function saveFiles(req, ref_type, ref_id, tag) {
 const filesOf = (type, id) => q.all('SELECT id, tag, path, name, created FROM files WHERE ref_type=? AND ref_id=? ORDER BY id', type, id);
 
 // ---------- Người dùng ----------
-app.get('/api/users', auth, wrap(() => q.all('SELECT id, username, full_name, party, role, position, trade, phone, email, active FROM users ORDER BY party, full_name')));
-app.post('/api/users', auth, can('admin'), wrap((req) => {
+app.get('/api/users', auth, wrap((req) => {
+  if (req.user.scoped_project_id) {
+    return q.all("SELECT id, full_name, party, role, position, trade, active FROM users WHERE username!='_project_member' AND active=1 ORDER BY party, full_name");
+  }
+  return q.all("SELECT id, username, full_name, party, role, position, trade, phone, email, active FROM users WHERE username!='_project_member' ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, party, full_name");
+}));
+app.post('/api/users', auth, noGuest, can('admin'), wrap((req) => {
   const b = req.body;
   const r = q.run('INSERT INTO users(username, pass, full_name, party, role, trade, phone, email, position) VALUES (?,?,?,?,?,?,?,?,?)',
     String(b.username).toLowerCase().trim(), hash(b.password || '123456'), b.full_name, b.party || 'contractor', b.role || 'engineer', b.trade || null, b.phone || null, b.email || null, b.position || null);
   log(req.user, 'user.create', b.username);
   return { id: r.lastInsertRowid };
 }));
-app.put('/api/users/:id', auth, can('admin'), wrap((req) => {
+app.put('/api/users/:id', auth, noGuest, can('admin'), wrap((req) => {
   const b = req.body;
   q.run('UPDATE users SET full_name=?, party=?, role=?, trade=?, phone=?, email=?, position=?, active=? WHERE id=?', b.full_name, b.party, b.role, b.trade || null, b.phone || null, b.email || null, b.position || null, b.active ? 1 : 0, +req.params.id);
   if (b.password) q.run('UPDATE users SET pass=? WHERE id=?', hash(b.password), +req.params.id);
@@ -157,17 +310,49 @@ app.put('/api/users/:id', auth, can('admin'), wrap((req) => {
   log(req.user, 'user.update', { id: req.params.id, ...b, password: b.password ? '***' : undefined });
   return { ok: true };
 }));
-app.get('/api/audit', auth, can('admin'), wrap(() => q.all('SELECT a.*, u.full_name FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 300')));
+app.post('/api/users/disable-demo', auth, noGuest, can('admin'), wrap((req) => {
+  const demoUsers = ['bgd', 'cht', 'ks.tran', 'ks.son', 'ks.da', 'ks.go', 'qaqc', 'qs', 'xuong', 'muahang', 'phongmau', 'thauphu', 'tvgs', 'cdt', 'vanhanh'];
+  let count = 0;
+  tx(() => {
+    for (const un of demoUsers) {
+      const u = q.get('SELECT id FROM users WHERE username=? AND active=1 AND id!=?', un, req.user.id);
+      if (u) {
+        q.run('UPDATE users SET active=0 WHERE id=?', u.id);
+        q.run('DELETE FROM sessions WHERE user_id=?', u.id);
+        count++;
+      }
+    }
+  });
+  log(req.user, 'users.disable_demo', `disabled ${count} demo accounts`);
+  return { ok: true, disabled: count };
+}));
+app.get('/api/audit', auth, noGuest, can('admin'), wrap(() => q.all('SELECT a.*, u.full_name FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 300')));
 
-// ---------- Dự án ----------
-app.get('/api/projects', auth, wrap(() => q.all('SELECT * FROM projects ORDER BY id')));
-app.post('/api/projects', auth, can('admin', 'manager'), wrap((req) => {
+// ---------- Dự án & Chia sẻ kiểu Google Drive ----------
+app.get('/api/projects', auth, wrap((req) => {
+  ensureShareSetup();
+  const rows = req.user.scoped_project_id
+    ? q.all('SELECT * FROM projects WHERE id=?', req.user.scoped_project_id)
+    : q.all('SELECT * FROM projects ORDER BY id');
+  return rows.map((p) => {
+    const pub = projectPublicCols(p);
+    if (req.user.scoped_project_id) delete pub.share_token;
+    return pub;
+  });
+}));
+app.post('/api/projects', auth, noGuest, can('admin', 'manager'), wrap((req) => {
+  ensureShareSetup();
   const b = req.body || {};
   const code = String(b.code || '').trim();
   const name = String(b.name || '').trim();
   if (!code || !name) throw new Error('Vui lòng nhập Mã dự án và Tên dự án');
+  const token = makeShareToken(code);
+  const rawPass = String(b.access_pass || '').trim();
+  if (rawPass && rawPass.length < 4) throw new Error('Mật khẩu dự án tối thiểu 4 ký tự');
+  const passHash = rawPass ? hash(rawPass) : null;
+  const shareRole = b.share_role === 'viewer' ? 'viewer' : 'manager';
   const r = q.run(
-    'INSERT INTO projects(code, name, client, location, start, finish, cutoff, blocks, levels, package, contract_value, contract_vat, budget, advance_pct, retention_pct, retention_limit_pct, pay_days, sow) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO projects(code, name, client, location, start, finish, cutoff, blocks, levels, package, contract_value, contract_vat, budget, advance_pct, retention_pct, retention_limit_pct, pay_days, sow, share_token, access_pass, share_enabled, share_role) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     code, name, b.client || '', b.location || '', b.start || A.today(), b.finish || A.today(),
     b.cutoff || '20:30', b.blocks || '', b.levels || '', b.package || '',
     +b.contract_value || 0, +b.contract_vat || 0, +b.budget || 0,
@@ -175,12 +360,12 @@ app.post('/api/projects', auth, can('admin', 'manager'), wrap((req) => {
     b.retention_pct !== undefined && b.retention_pct !== '' ? +b.retention_pct : null,
     b.retention_limit_pct !== undefined && b.retention_limit_pct !== '' ? +b.retention_limit_pct : null,
     b.pay_days !== undefined && b.pay_days !== '' ? +b.pay_days : null,
-    b.sow || ''
+    b.sow || '', token, passHash, 1, shareRole
   );
   log(req.user, 'project.create', `${code} — ${name}`);
-  return { id: r.lastInsertRowid };
+  return { id: r.lastInsertRowid, share_token: token, has_password: Boolean(passHash) };
 }));
-app.put('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
+app.put('/api/p/:pid', auth, noGuest, can('admin', 'manager'), wrap((req) => {
   const b = req.body || {};
   const id = pid(req);
   const cur = q.get('SELECT * FROM projects WHERE id=?', id);
@@ -207,11 +392,77 @@ app.put('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
     b.sow ?? cur.sow ?? '',
     id
   );
+  if (b.access_pass && String(b.access_pass).trim()) {
+    const pw = String(b.access_pass).trim();
+    if (pw.length < 4) throw new Error('Mật khẩu dự án tối thiểu 4 ký tự');
+    q.run('UPDATE projects SET access_pass=? WHERE id=?', hash(pw), id);
+    q.run('DELETE FROM sessions WHERE scoped_project_id=?', id);
+  }
   log(req.user, 'project.update', `${b.code || cur.code} — ${b.name || cur.name}`);
   return { ok: true };
 }));
+app.get('/api/p/:pid/share', auth, noGuest, can('admin', 'manager'), wrap((req) => {
+  ensureShareSetup();
+  const id = pid(req);
+  const p = q.get('SELECT id, code, name, share_token, share_enabled, share_role, access_pass FROM projects WHERE id=?', id);
+  if (!p) throw new Error('Không tìm thấy dự án');
+  const active = q.get("SELECT COUNT(*) n FROM sessions WHERE scoped_project_id=? AND expires > datetime('now')", id)?.n || 0;
+  return {
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    share_token: p.share_token,
+    share_enabled: p.share_enabled === 0 ? 0 : 1,
+    share_role: p.share_role || 'manager',
+    has_password: Boolean(p.access_pass && String(p.access_pass).includes(':')),
+    active_sessions: active,
+  };
+}));
+app.put('/api/p/:pid/share', auth, noGuest, can('admin', 'manager'), wrap((req) => {
+  ensureShareSetup();
+  const id = pid(req);
+  const b = req.body || {};
+  const p = q.get('SELECT * FROM projects WHERE id=?', id);
+  if (!p) throw new Error('Không tìm thấy dự án');
+  let token = p.share_token || makeShareToken(p.code);
+  let passHash = p.access_pass;
+  let kickSessions = Boolean(b.revoke_sessions);
+  const enabled = b.share_enabled === undefined ? (p.share_enabled === 0 ? 0 : 1) : (b.share_enabled ? 1 : 0);
+  const role = b.share_role === 'viewer' ? 'viewer' : (b.share_role === 'manager' ? 'manager' : (p.share_role || 'manager'));
+
+  if (b.regenerate) {
+    token = makeShareToken(p.code);
+    kickSessions = true;
+  }
+  if (b.clear_password) {
+    passHash = null;
+    kickSessions = true;
+  } else if (b.password !== undefined && String(b.password).trim() !== '') {
+    const pw = String(b.password).trim();
+    if (pw.length < 4) throw new Error('Mật khẩu dự án tối thiểu 4 ký tự');
+    passHash = hash(pw);
+    kickSessions = true;
+  }
+  if (!enabled) kickSessions = true;
+
+  q.run('UPDATE projects SET share_token=?, access_pass=?, share_enabled=?, share_role=? WHERE id=?', token, passHash, enabled, role, id);
+  if (kickSessions) q.run('DELETE FROM sessions WHERE scoped_project_id=?', id);
+  log(req.user, 'project.share', { project: p.code, enabled, role, regenerated: Boolean(b.regenerate), passwordChanged: Boolean(b.password) });
+  return {
+    ok: true,
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    share_token: token,
+    share_enabled: enabled,
+    share_role: role,
+    has_password: Boolean(passHash),
+    active_sessions: q.get("SELECT COUNT(*) n FROM sessions WHERE scoped_project_id=? AND expires > datetime('now')", id)?.n || 0,
+  };
+}));
 function deleteProjectCascade(id) {
   tx(() => {
+    q.run('DELETE FROM sessions WHERE scoped_project_id=?', id);
     q.run('DELETE FROM defect_log WHERE defect_id IN (SELECT id FROM defects WHERE project_id=?)', id);
     q.run('DELETE FROM record_signers WHERE record_id IN (SELECT id FROM records WHERE project_id=?)', id);
     q.run('DELETE FROM deliveries WHERE material_id IN (SELECT id FROM materials WHERE project_id=?)', id);
@@ -226,7 +477,7 @@ function deleteProjectCascade(id) {
     q.run('DELETE FROM projects WHERE id=?', id);
   });
 }
-app.delete('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
+app.delete('/api/p/:pid', auth, noGuest, can('admin', 'manager'), wrap((req) => {
   const id = pid(req);
   const total = q.get('SELECT COUNT(*) c FROM projects')?.c || 0;
   if (total <= 1) throw new Error('Không thể xoá dự án duy nhất còn lại trong hệ thống');
@@ -236,7 +487,7 @@ app.delete('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
   log(req.user, 'project.delete', `${cur.code} — ${cur.name}`);
   return { ok: true };
 }));
-app.post('/api/projects/dedupe-demo', auth, can('admin', 'manager'), wrap((req) => {
+app.post('/api/projects/dedupe-demo', auth, noGuest, can('admin', 'manager'), wrap((req) => {
   const demos = q.all("SELECT id, code FROM projects WHERE code LIKE 'DEMO%' ORDER BY id");
   const realCount = q.get("SELECT COUNT(*) c FROM projects WHERE code NOT LIKE 'DEMO%'")?.c || 0;
   // Nếu đã có dự án thật thì có thể giữ tối đa 1 DEMO (hoặc xoá các bản trùng lặp)
@@ -258,12 +509,14 @@ app.post('/api/p/:pid/tasks', auth, can('admin', 'manager'), wrap((req) => {
   return { id: r.lastInsertRowid };
 }));
 app.put('/api/tasks/:id', auth, can('admin', 'manager'), wrap((req) => {
+  assertItemProject(req, 'tasks', req.params.id);
   const b = req.body;
   q.run('UPDATE tasks SET wbs=?, name=?, trade=?, block=?, level=?, unit=?, qty=?, start=?, finish=?, pred=?, weight=?, engineer_id=?, unit_price=?, phase=? WHERE id=?',
     b.wbs, b.name, b.trade, b.block, b.level, b.unit, +b.qty || 0, b.start, b.finish, b.pred || '', weightOf(b), b.engineer_id || null, +b.unit_price || 0, b.phase || 'mass', +req.params.id);
   return { ok: true };
 }));
 app.delete('/api/tasks/:id', auth, can('admin', 'manager'), wrap((req) => {
+  assertItemProject(req, 'tasks', req.params.id);
   const n = q.get('SELECT COUNT(*) n FROM reports WHERE task_id=?', +req.params.id).n;
   if (n) throw new Error(`Hạng mục đã có ${n} lượt báo cáo, không xoá được`);
   q.run('DELETE FROM tasks WHERE id=?', +req.params.id);
@@ -328,7 +581,7 @@ app.get('/api/p/:pid/export/msp.xml', auth, wrap((req, res) => {
 app.get('/api/p/:pid/reports', auth, wrap((req) => {
   const { date, task_id } = req.query;
   const rows = task_id
-    ? q.all('SELECT r.*, u.full_name FROM reports r LEFT JOIN users u ON u.id=r.user_id WHERE r.task_id=? ORDER BY r.date DESC', +task_id)
+    ? q.all('SELECT r.*, u.full_name FROM reports r LEFT JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND r.task_id=? ORDER BY r.date DESC', pid(req), +task_id)
     : q.all('SELECT r.*, u.full_name, t.name task_name, t.wbs, t.unit, t.trade, t.block, t.level FROM reports r JOIN tasks t ON t.id=r.task_id LEFT JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND r.date=? ORDER BY t.sort, t.id', pid(req), date || A.today());
   for (const r of rows) r.files = filesOf('report', r.id);
   return rows;
@@ -346,6 +599,7 @@ app.post('/api/p/:pid/reports', auth, upload.array('photos', 10), wrap((req) => 
   return { id: r.lastInsertRowid };
 }));
 app.put('/api/reports/:id', auth, wrap((req) => {
+  assertItemProject(req, 'reports', req.params.id);
   const r = q.get('SELECT r.*, p.cutoff FROM reports r JOIN projects p ON p.id=r.project_id WHERE r.id=?', +req.params.id);
   if (!r || r.user_id !== req.user.id) throw new Error('Chỉ người gửi được sửa');
   if (r.date < A.today() || now().slice(11, 16) > r.cutoff) throw new Error(`Đã qua giờ chốt ${r.cutoff} — không sửa được`);
@@ -394,6 +648,7 @@ app.get('/api/p/:pid/inbox', auth, wrap((req) => {
 app.get('/api/p/:pid/plans', auth, wrap((req) => q.all(`SELECT p.*, (SELECT COUNT(*) FROM defects d WHERE d.plan_id=p.id AND d.status!='closed') open
    FROM plans p WHERE p.project_id=? AND p.id NOT IN (SELECT prev_id FROM plans WHERE prev_id IS NOT NULL) ORDER BY p.block, p.level`, pid(req))));
 app.get('/api/plans/:id/revisions', auth, wrap((req) => {
+  assertItemProject(req, 'plans', req.params.id);
   const out = []; let cur = q.get('SELECT * FROM plans WHERE id=?', +req.params.id);
   while (cur) { out.push(cur); cur = cur.prev_id ? q.get('SELECT * FROM plans WHERE id=?', cur.prev_id) : null; }
   return out;
@@ -425,6 +680,7 @@ app.get('/api/p/:pid/defects', auth, wrap((req) => {
   return q.all(sql + " ORDER BY CASE d.status WHEN 'open' THEN 0 WHEN 'rectified' THEN 1 ELSE 2 END, d.cat, d.id DESC", ...args);
 }));
 app.get('/api/defects/:id', auth, wrap((req) => {
+  assertItemProject(req, 'defects', req.params.id);
   const d = q.get('SELECT d.*, u.full_name assignee, p.path plan_path, p.level, p.block FROM defects d LEFT JOIN users u ON u.id=d.assignee_id LEFT JOIN plans p ON p.id=d.plan_id WHERE d.id=?', +req.params.id);
   if (!d) throw new Error('Không có');
   d.files = filesOf('defect', d.id);
@@ -443,9 +699,11 @@ app.post('/api/p/:pid/defects', auth, upload.array('photos', 6), wrap((req) => {
   return { id: r.lastInsertRowid, code };
 }));
 app.post('/api/p/:pid/defects/:id/action', auth, upload.array('photos', 6), wrap((req) => {
-  const d = q.get('SELECT * FROM defects WHERE id=?', +req.params.id);
+  if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
+  const d = q.get('SELECT * FROM defects WHERE id=? AND project_id=?', +req.params.id, pid(req));
+  if (!d) throw new Error('Không tìm thấy lỗi thuộc dự án này');
   const u = req.user, b = req.body;
-  const isOwnerParty = u.party === d.raised_party || u.role === 'admin';
+  const isOwnerParty = u.party === d.raised_party || u.role === 'admin' || u.role === 'manager';
   const map = {
     rectify: () => { if (d.status !== 'open') throw new Error('Lỗi không ở trạng thái Mở'); if (!(d.assignee_id === u.id || isContractor(u))) throw new Error('Chỉ người được giao hoặc nhà thầu báo đã sửa'); q.run('UPDATE defects SET status=?, fix_note=? WHERE id=?', 'rectified', b.note || '', d.id); return 'Báo đã sửa'; },
     close: () => { if (d.status !== 'rectified') throw new Error('Cần báo đã sửa trước khi đóng'); if (!isOwnerParty) throw new Error('Chỉ bên phát hiện lỗi được đóng'); q.run('UPDATE defects SET status=?, closed=? WHERE id=?', 'closed', now(), d.id); return 'Đóng lỗi'; },
@@ -526,12 +784,14 @@ app.post('/api/p/:pid/itps', auth, can('admin', 'manager'), wrap((req) => {
   return { id: r.lastInsertRowid };
 }));
 app.put('/api/itps/:id', auth, can('admin', 'manager'), wrap((req) => {
+  assertItemProject(req, 'itps', req.params.id);
   const b = req.body;
   const items = Array.isArray(b.items) ? b.items : String(b.items || '').split('\n').map((s) => s.trim()).filter(Boolean);
   q.run('UPDATE itps SET code=?, trade=?, name=?, items=? WHERE id=?', b.code, b.trade, b.name, JSON.stringify(items), +req.params.id);
   return { ok: true };
 }));
 app.delete('/api/itps/:id', auth, can('admin', 'manager'), wrap((req) => {
+  assertItemProject(req, 'itps', req.params.id);
   q.run('DELETE FROM itps WHERE id=?', +req.params.id);
   return { ok: true };
 }));
@@ -539,6 +799,7 @@ app.get('/api/p/:pid/records', auth, wrap((req) => q.all(`SELECT r.*, u.full_nam
    (SELECT COUNT(*) FROM record_signers s WHERE s.record_id=r.id) n_sign, (SELECT COUNT(*) FROM record_signers s WHERE s.record_id=r.id AND s.signed_at IS NOT NULL) n_signed
    FROM records r LEFT JOIN users u ON u.id=r.created_by WHERE r.project_id=? ORDER BY r.id DESC`, pid(req))));
 app.get('/api/records/:id', auth, wrap((req) => {
+  assertItemProject(req, 'records', req.params.id);
   const r = q.get('SELECT r.*, u.full_name creator, p.name project_name, p.code project_code, p.client FROM records r LEFT JOIN users u ON u.id=r.created_by JOIN projects p ON p.id=r.project_id WHERE r.id=?', +req.params.id);
   r.checklist = JSON.parse(r.checklist || '[]');
   r.signers = q.all('SELECT s.*, u.full_name FROM record_signers s LEFT JOIN users u ON u.id=s.user_id WHERE record_id=? ORDER BY s.id', r.id);
@@ -574,12 +835,15 @@ app.post('/api/p/:pid/records', auth, can('admin', 'manager', 'engineer'), uploa
   return { id, code };
 }));
 app.put('/api/records/:id/checklist', auth, wrap((req) => {
+  if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
+  assertItemProject(req, 'records', req.params.id);
   const r = q.get('SELECT * FROM records WHERE id=?', +req.params.id);
   if (q.get('SELECT COUNT(*) n FROM record_signers WHERE record_id=? AND signed_at IS NOT NULL', r.id).n) throw new Error('Biên bản đã có chữ ký — không sửa nội dung');
   q.run('UPDATE records SET checklist=?, conclusion=?, note=? WHERE id=?', JSON.stringify(req.body.checklist || []), req.body.conclusion ?? r.conclusion, req.body.note ?? r.note, r.id);
   return { ok: true };
 }));
 app.post('/api/records/:id/sign', auth, wrap((req) => {
+  assertItemProject(req, 'records', req.params.id);
   const r = q.get('SELECT * FROM records WHERE id=?', +req.params.id);
   const s = q.get('SELECT * FROM record_signers WHERE id=? AND record_id=?', +req.body.signer_id, r.id);
   if (!s) throw new Error('Không có ô ký');
@@ -617,8 +881,10 @@ app.post('/api/p/:pid/rfis', auth, upload.array('files', 8), wrap((req) => {
   return { id: r.lastInsertRowid, code };
 }));
 app.post('/api/p/:pid/rfis/:id/respond', auth, upload.array('files', 8), wrap((req) => {
-  const r = q.get('SELECT * FROM rfis WHERE id=?', +req.params.id);
-  if (r.to_party !== req.user.party && req.user.role !== 'admin') throw new Error('Chỉ bên nhận được trả lời');
+  if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
+  const r = q.get('SELECT * FROM rfis WHERE id=? AND project_id=?', +req.params.id, pid(req));
+  if (!r) throw new Error('Không tìm thấy hồ sơ thuộc dự án này');
+  if (r.to_party !== req.user.party && req.user.role !== 'admin' && req.user.role !== 'manager') throw new Error('Chỉ bên nhận được trả lời');
   q.run("UPDATE rfis SET status='answered', response=?, result=?, answered_by=?, answered_at=? WHERE id=?", req.body.response || '', req.body.result || null, req.user.id, now(), r.id);
   saveFiles(req, 'rfi', r.id, 'response');
   return { ok: true };
@@ -638,13 +904,18 @@ app.post('/api/p/:pid/materials', auth, wrap((req) => {
   return { id: r.lastInsertRowid };
 }));
 app.put('/api/materials/:id', auth, wrap((req) => {
+  assertItemProject(req, 'materials', req.params.id);
   if (!hasPos(req.user, 'Mua hàng', 'Xưởng')) throw new Error('Chỉ PM/CHT, Mua hàng hoặc Xưởng được sửa đơn hàng');
   q.run('UPDATE materials SET boq=?, name=?, unit=?, qty=?, supplier=?, po=?, submittal=?, need_date=?, ordered=?, note=?, type=?, order_date=?, sub_ref=?, trade=? WHERE id=?', ...matFields(req.body), +req.params.id);
   return { ok: true };
 }));
-app.get('/api/materials/:id/log', auth, wrap((req) => q.all('SELECT d.*, u.full_name FROM deliveries d LEFT JOIN users u ON u.id=d.user_id WHERE material_id=? ORDER BY d.date DESC, d.id DESC', +req.params.id).map((d) => ({ ...d, files: filesOf('delivery', d.id) }))));
+app.get('/api/materials/:id/log', auth, wrap((req) => {
+  assertItemProject(req, 'materials', req.params.id);
+  return q.all('SELECT d.*, u.full_name FROM deliveries d LEFT JOIN users u ON u.id=d.user_id WHERE material_id=? ORDER BY d.date DESC, d.id DESC', +req.params.id).map((d) => ({ ...d, files: filesOf('delivery', d.id) }));
+}));
 // kind: produced (xưởng báo SX xong) · fat (kiểm tra tại xưởng) · delivered (về công trình) · installed (đã lắp)
 app.post('/api/p/:pid/materials/:id/move', auth, upload.array('photos', 4), wrap((req) => {
+  assertItemProject(req, 'materials', req.params.id);
   const b = req.body, u = req.user;
   if (u.role === 'viewer' || u.party !== 'contractor') throw new Error('Chỉ nhà thầu cập nhật đơn hàng');
   const kind = ['produced', 'fat', 'delivered', 'installed'].includes(b.kind) ? b.kind : 'delivered';
@@ -673,6 +944,7 @@ app.post('/api/p/:pid/manpower', auth, wrap((req) => {
   return { id: r.lastInsertRowid };
 }));
 app.delete('/api/manpower/:id', auth, wrap((req) => {
+  assertItemProject(req, 'manpower', req.params.id);
   const m = q.get('SELECT * FROM manpower WHERE id=?', +req.params.id);
   if (!m || (m.user_id !== req.user.id && !['admin', 'manager'].includes(req.user.role))) throw new Error('Không được xoá');
   q.run('DELETE FROM manpower WHERE id=?', m.id); return { ok: true };
@@ -711,6 +983,7 @@ app.post('/api/p/:pid/payments', auth, wrap((req) => {
   return { id: r.lastInsertRowid, no };
 }));
 app.put('/api/payments/:id', auth, wrap((req) => {
+  assertItemProject(req, 'payments', req.params.id);
   const u = req.user, b = req.body, x = q.get('SELECT * FROM payments WHERE id=?', +req.params.id);
   const isQS = hasPos(u, 'QS') && u.party === 'contractor';
   if (!isQS && !(u.party === 'pmcs' || u.party === 'owner')) throw new Error('Không có quyền');
@@ -723,7 +996,7 @@ app.put('/api/payments/:id', auth, wrap((req) => {
 }));
 
 // ---------- Tổng quan các dự án (BGĐ) ----------
-app.get('/api/portfolio', auth, wrap((req) => {
+app.get('/api/portfolio', auth, noGuest, wrap((req) => {
   const u = req.user;
   if (u.party !== 'contractor' || !(u.role === 'admin' || ['BGĐ', 'PM'].includes(u.position))) throw new Error('Chỉ BGĐ / PM xem tổng quan các dự án');
   const t = A.today();
@@ -756,6 +1029,7 @@ app.get('/api/p/:pid/lookahead', auth, wrap((req) => {
 }));
 app.post('/api/p/:pid/commitments', auth, can('admin', 'manager'), wrap((req) => {
   const b = req.body;
+  assertItemProject(req, 'tasks', b.task_id);
   q.run('INSERT INTO commitments(project_id, task_id, week, qty, reason) VALUES (?,?,?,?,?) ON CONFLICT(task_id, week) DO UPDATE SET qty=excluded.qty, reason=COALESCE(excluded.reason, reason)', pid(req), +b.task_id, monday(b.week), +b.qty || 0, b.reason ?? null);
   return { ok: true };
 }));
@@ -775,11 +1049,17 @@ app.get('/api/p/:pid/ppc', auth, wrap((req) => {
 }));
 app.get('/api/p/:pid/constraints', auth, wrap((req) => q.all('SELECT c.*, t.name task_name, t.wbs FROM constraints_ c LEFT JOIN tasks t ON t.id=c.task_id WHERE c.project_id=? ORDER BY c.status, c.due', pid(req))));
 app.post('/api/p/:pid/constraints', auth, wrap((req) => {
+  if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
   const b = req.body;
   const r = q.run('INSERT INTO constraints_(project_id, task_id, title, kind, owner, due) VALUES (?,?,?,?,?,?)', pid(req), b.task_id || null, b.title, b.kind || '', b.owner || '', b.due || null);
   return { id: r.lastInsertRowid };
 }));
-app.put('/api/constraints/:id', auth, wrap((req) => { q.run('UPDATE constraints_ SET status=? WHERE id=?', req.body.status, +req.params.id); return { ok: true }; }));
+app.put('/api/constraints/:id', auth, wrap((req) => {
+  if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
+  assertItemProject(req, 'constraints_', req.params.id);
+  q.run('UPDATE constraints_ SET status=? WHERE id=?', req.body.status, +req.params.id);
+  return { ok: true };
+}));
 
 // ---------- Nhập / xuất dữ liệu bằng Excel ----------
 const IMP = require('./importer');
@@ -840,30 +1120,33 @@ app.put('/api/p/:pid/perf', auth, wrap((req) => {
   return { ok: true };
 }));
 app.post('/api/p/:pid/crit', auth, wrap((req) => { if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; const r = q.run('INSERT INTO crit_tasks(project_id, task, category, descr, sort) VALUES (?,?,?,?,999)', pid(req), b.task, b.category || '', b.descr || ''); return { id: r.lastInsertRowid }; }));
-app.put('/api/crit/:id', auth, wrap((req) => { if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; q.run('UPDATE crit_tasks SET pct=?, deadline=?, issue=?, solution=? WHERE id=?', Math.max(0, Math.min(1, +b.pct || 0)), b.deadline || null, b.issue || '', b.solution || '', +req.params.id); return { ok: true }; }));
+app.put('/api/crit/:id', auth, wrap((req) => { assertItemProject(req, 'crit_tasks', req.params.id); if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; q.run('UPDATE crit_tasks SET pct=?, deadline=?, issue=?, solution=? WHERE id=?', Math.max(0, Math.min(1, +b.pct || 0)), b.deadline || null, b.issue || '', b.solution || '', +req.params.id); return { ok: true }; }));
 app.post('/api/p/:pid/handover-in', auth, wrap((req) => { if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; const r = q.run('INSERT INTO handover_in(project_id, area, masonry, mep, facade, date, issue, sort) VALUES (?,?,?,?,?,?,?,999)', pid(req), b.area, b.masonry ? 1 : 0, b.mep ? 1 : 0, b.facade ? 1 : 0, b.date || null, b.issue || ''); return { id: r.lastInsertRowid }; }));
-app.put('/api/handover-in/:id', auth, wrap((req) => { if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; q.run('UPDATE handover_in SET masonry=?, mep=?, facade=?, date=? WHERE id=?', b.masonry ? 1 : 0, b.mep ? 1 : 0, b.facade ? 1 : 0, b.date || null, +req.params.id); return { ok: true }; }));
-app.delete('/api/handover-in/:id', auth, wrap((req) => { if (!isMgr(req.user)) throw new Error('Không có quyền'); q.run('DELETE FROM handover_in WHERE id=?', +req.params.id); return { ok: true }; }));
+app.put('/api/handover-in/:id', auth, wrap((req) => { assertItemProject(req, 'handover_in', req.params.id); if (!isMgr(req.user)) throw new Error('Không có quyền'); const b = req.body; q.run('UPDATE handover_in SET masonry=?, mep=?, facade=?, date=? WHERE id=?', b.masonry ? 1 : 0, b.mep ? 1 : 0, b.facade ? 1 : 0, b.date || null, +req.params.id); return { ok: true }; }));
+app.delete('/api/handover-in/:id', auth, wrap((req) => { assertItemProject(req, 'handover_in', req.params.id); if (!isMgr(req.user)) throw new Error('Không có quyền'); q.run('DELETE FROM handover_in WHERE id=?', +req.params.id); return { ok: true }; }));
 // Phát sinh (VO)
 const canVO = (u) => u.party === 'contractor' && (u.role === 'admin' || u.role === 'manager' || ['QS', 'PM'].includes(u.position));
 app.get('/api/p/:pid/vos', auth, wrap((req) => { if (req.user.party === 'sub') throw new Error('Không có quyền'); return q.all('SELECT * FROM vos WHERE project_id=? ORDER BY sort, id', pid(req)); }));
 const voVals = (b) => [b.pmi || '', b.descr, b.si || '', b.status || 'N', b.type || 'V', b.category || '', +b.rough || null, b.submit_date || null, +b.submitted || null, +b.qs_approved || null, +b.client_approved || null, b.vo_ref || '', b.approve_date || null, b.note || ''];
 app.post('/api/p/:pid/vos', auth, wrap((req) => { if (!canVO(req.user)) throw new Error('Chỉ QS / PM quản lý phát sinh'); const r = q.run('INSERT INTO vos(project_id, pmi, descr, si, status, type, category, rough, submit_date, submitted, qs_approved, client_approved, vo_ref, approve_date, note, sort) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,999)', pid(req), ...voVals(req.body)); return { id: r.lastInsertRowid }; }));
-app.put('/api/vos/:id', auth, wrap((req) => { if (!canVO(req.user)) throw new Error('Chỉ QS / PM quản lý phát sinh'); q.run('UPDATE vos SET pmi=?, descr=?, si=?, status=?, type=?, category=?, rough=?, submit_date=?, submitted=?, qs_approved=?, client_approved=?, vo_ref=?, approve_date=?, note=? WHERE id=?', ...voVals(req.body), +req.params.id); return { ok: true }; }));
-app.delete('/api/vos/:id', auth, wrap((req) => { if (!canVO(req.user)) throw new Error('Không có quyền'); q.run('DELETE FROM vos WHERE id=?', +req.params.id); return { ok: true }; }));
+app.put('/api/vos/:id', auth, wrap((req) => { assertItemProject(req, 'vos', req.params.id); if (!canVO(req.user)) throw new Error('Chỉ QS / PM quản lý phát sinh'); q.run('UPDATE vos SET pmi=?, descr=?, si=?, status=?, type=?, category=?, rough=?, submit_date=?, submitted=?, qs_approved=?, client_approved=?, vo_ref=?, approve_date=?, note=? WHERE id=?', ...voVals(req.body), +req.params.id); return { ok: true }; }));
+app.delete('/api/vos/:id', auth, wrap((req) => { assertItemProject(req, 'vos', req.params.id); if (!canVO(req.user)) throw new Error('Không có quyền'); q.run('DELETE FROM vos WHERE id=?', +req.params.id); return { ok: true }; }));
 // Khâu sản xuất (05 Production Tracking)
 app.put('/api/p/:pid/materials/:id/stages', auth, wrap((req) => {
+  assertItemProject(req, 'materials', req.params.id);
   if (!hasPos(req.user, 'Xưởng', 'QA/QC')) throw new Error('Chỉ Xưởng hoặc PM/CHT cập nhật khâu sản xuất');
-  const b = req.body, m = q.get('SELECT * FROM materials WHERE id=?', +req.params.id);
+  const b = req.body, m = q.get('SELECT * FROM materials WHERE id=? AND project_id=?', +req.params.id, pid(req));
+  if (!m) throw new Error('Không tìm thấy đơn hàng thuộc dự án này');
   const v = ['st_mat', 'st_blank', 'st_finish', 'st_pack'].map((k) => Math.max(0, Math.min(m.qty, +b[k] || 0)));
   q.run('UPDATE materials SET st_mat=?, st_blank=?, st_finish=?, st_pack=?, produced=?, issue=? WHERE id=?', ...v, v[3], b.issue ?? m.issue, m.id);
   q.run("INSERT INTO deliveries(material_id, date, qty, kind, note, user_id) VALUES (?,?,?,'produced',?,?)", m.id, A.today(), v[3], `Cập nhật khâu SX: vật tư ${v[0]} · tạo phôi ${v[1]} · hoàn thiện ${v[2]} · đóng gói ${v[3]}`, req.user.id);
   return { ok: true };
 }));
 app.put('/api/p/:pid/materials/:id/steps', auth, wrap((req) => {
+  assertItemProject(req, 'materials', req.params.id);
   if (!hasPos(req.user, 'Mua hàng', 'QS')) throw new Error('Chỉ Mua hàng hoặc PM/CHT cập nhật bước mua hàng');
   const steps = (req.body.steps || []).slice(0, 8).map((x) => (x ? 1 : 0));
-  q.run('UPDATE materials SET steps=?, status_note=?, contract_no=COALESCE(?, contract_no) WHERE id=?', JSON.stringify(steps), req.body.status_note || '', req.body.contract_no || null, +req.params.id);
+  q.run('UPDATE materials SET steps=?, status_note=?, contract_no=COALESCE(?, contract_no) WHERE id=? AND project_id=?', JSON.stringify(steps), req.body.status_note || '', req.body.contract_no || null, +req.params.id, pid(req));
   return { ok: true };
 }));
 
@@ -938,7 +1221,7 @@ app.get('/api/ai/status', auth, wrap(() => {
   const cfg = AI.getAiConfig();
   return { hasKey: Boolean(cfg.apiKey), provider: cfg.provider, model: cfg.model, source: cfg.source };
 }));
-app.post('/api/ai/key', auth, can('admin', 'manager'), wrap((req) => {
+app.post('/api/ai/key', auth, noGuest, can('admin', 'manager'), wrap((req) => {
   const keyParam = req.body?.keepKey ? undefined : (req.body?.key ?? '');
   AI.setAiKey(keyParam, req.body?.provider || '', req.body?.model || '');
   const cfg = AI.getAiConfig();
@@ -974,6 +1257,7 @@ app.get(/^\/(?!api|uploads).*/, (_, res) => res.sendFile(path.join(__dirname, '.
 
 if (!cloudSync.enabled) {
   seedIfEmpty();
+  ensureShareSetup();
 }
 if (require.main === module) {
   app.listen(PORT, () => console.log(`Quản lý dự án chạy tại http://localhost:${PORT}`));

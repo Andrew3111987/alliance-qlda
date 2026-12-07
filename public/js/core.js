@@ -43,6 +43,9 @@ const App = {
   },
   P(path) { return `/api/p/${this.pid}${path}`; },
   can(...roles) { return this.me && roles.includes(this.me.role); },
+  canManageProjects() { return Boolean(this.me && !this.me.is_project_guest && ['admin', 'manager'].includes(this.me.role)); },
+  shareParam() { return new URLSearchParams(location.search).get('p')?.trim() || ''; },
+  projectLink(p) { return p?.share_token ? `${location.origin}/?p=${encodeURIComponent(p.share_token)}` : location.origin; },
 
   toast(msg, err) {
     const d = document.createElement('div'); d.textContent = msg; if (err) d.className = 'err';
@@ -85,6 +88,12 @@ const App = {
   MNAV: [['dash', '◧', 'Tổng quan'], ['report', '✍', 'Báo cáo'], ['manpower', '☺', 'Nhân lực'], ['plans', '⌗', 'Mặt bằng'], ['more', '☰', 'Thêm']],
   navAllowed(key) {
     const u = this.me;
+    if (!u) return false;
+    if (u.is_project_guest) {
+      if (['portfolio', 'admin'].includes(key)) return false;
+      if (['import', 'ai', 'gsheet'].includes(key)) return u.role !== 'viewer';
+      return true;
+    }
     if (key === 'portfolio') return u.party === 'contractor' && (u.role === 'admin' || ['BGĐ', 'PM'].includes(u.position));
     if (['qs', 'perf', 'vo'].includes(key)) return u.party !== 'sub';
     if (key === 'import') return ['admin', 'manager'].includes(u.role) && u.party === 'contractor';
@@ -105,6 +114,25 @@ const App = {
     if (!navigator.onLine) document.body.classList.add('offline');
     try { this.me = await this.api('/api/me'); localStorage.setItem('ct_me', JSON.stringify(this.me)); }
     catch (e) { if (!navigator.onLine && localStorage.getItem('ct_me')) this.me = JSON.parse(localStorage.getItem('ct_me')); }
+
+    const sp = this.shareParam();
+    if (sp && this.me) {
+      try {
+        const info = await fetch('/api/share/' + encodeURIComponent(sp)).then((r) => (r.ok ? r.json() : null));
+        if (info) {
+          if (this.me.is_project_guest && this.me.scoped_project_id !== info.id) {
+            // Đang mở link của dự án KHÁC → yêu cầu nhập mật khẩu dự án mới
+            this._pendingShare = info;
+            this.me = null;
+          } else {
+            // Quản trị tổng hoặc đúng dự án đang mở → chuyển thẳng vào dự án đó
+            this.pid = info.id;
+            localStorage.setItem('ct_pid', this.pid);
+          }
+        }
+      } catch {}
+    }
+
     await this.loadProjects();
     this.render();
     setInterval(() => this.refreshInbox(), 60000);
@@ -114,68 +142,209 @@ const App = {
     if (!this.me) return;
     try { this.projects = await this.api('/api/projects'); localStorage.setItem('ct_projects', JSON.stringify(this.projects)); }
     catch { this.projects = JSON.parse(localStorage.getItem('ct_projects') || '[]'); }
-    if (!this.projects.find((p) => p.id === this.pid)) this.pid = this.projects[0]?.id;
+    if (this.me.scoped_project_id) {
+      this.pid = this.me.scoped_project_id;
+    } else if (!this.projects.find((p) => p.id === this.pid)) {
+      this.pid = this.projects[0]?.id;
+    }
   },
   render() {
     const app = $('#app');
     if (!this.me) return this.renderLogin(app);
     const r = this.route();
+    const curP = this.project;
+    const isGuest = Boolean(this.me.is_project_guest);
     app.innerHTML = `<div class="shell">
       <aside class="side"><div class="brand"><div class="logo">${LOGO.mark}</div><div>Quản lý dự án<small>Alliance · Thi công nội thất</small></div></div>
         <nav class="nav">${this.nav().map((n) => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : `<a href="#/${n[0]}" class="${r === n[0] ? 'on' : ''}"><span class="ic">${n[1]}</span>${n[2]}</a>`).join('')}</nav>
-        <div class="foot">${esc(this.me.full_name)}<br>${esc(this.me.position || ROLE[this.me.role])} · ${PARTY[this.me.party]}</div></aside>
+        <div class="foot">${esc(this.me.full_name)}<br>${isGuest ? `🔒 Dự án ${esc(this.me.scoped_project_code || curP?.code || '')} · ${this.me.role === 'viewer' ? 'Chỉ xem' : 'Cập nhật'}` : `${esc(this.me.position || ROLE[this.me.role])} · ${PARTY[this.me.party]}`}</div></aside>
       <div class="main">
         <div class="offline-bar">⚠ Mất kết nối — báo cáo vẫn lưu trên máy và tự gửi khi có mạng. <span id="q-count"></span></div>
         <header class="top">
-          <select id="proj">${this.projects.map((p) => `<option value="${p.id}" ${p.id === this.pid ? 'selected' : ''}>${esc(p.code)} — ${esc(p.name)}</option>`).join('')}</select>
+          ${isGuest
+            ? `<div class="proj-locked" title="Phiên đăng nhập riêng dự án này — không thể chuyển dự án khác">🔒 ${esc(curP?.code || this.me.scoped_project_code || '')} — ${esc(curP?.name || this.me.scoped_project_name || '')}</div>`
+            : `<select id="proj">${this.projects.map((p) => `<option value="${p.id}" ${p.id === this.pid ? 'selected' : ''}>${esc(p.code)} — ${esc(p.name)}</option>`).join('')}</select>
+               ${this.canManageProjects() && curP ? '<button class="btn sm" id="top-share" type="button" title="Lấy link chia sẻ & đặt mật khẩu riêng cho dự án này">🔗 Chia sẻ</button>' : ''}`}
           <div class="sp"></div>
           <button class="bell" id="bell" title="Việc cần bạn xử lý">🔔<b id="bell-n" hidden></b></button>
-          <div class="who"><div class="av">${esc(this.me.full_name[0])}</div><span>${esc(this.me.full_name)}</span></div>
+          <div class="who"><div class="av">${esc((this.me.full_name || 'A')[0])}</div><span>${esc(this.me.full_name)}</span></div>
           <button class="btn sm" id="logout">Thoát</button>
         </header>
         <div class="page" id="page"><div class="empty">Đang tải…</div></div>
       </div></div>
       <nav class="mnav">${this.MNAV.map((n) => `<a href="#/${n[0]}" class="${r === n[0] ? 'on' : ''}"><span class="ic">${n[1]}</span>${n[2]}</a>`).join('')}</nav>`;
-    $('#proj').onchange = (e) => { this.pid = +e.target.value; localStorage.setItem('ct_pid', this.pid); this.render(); };
-    $('#logout').onclick = async () => { await this.api('/api/logout', { method: 'POST' }).catch(() => {}); this.me = null; localStorage.removeItem('ct_me'); this.render(); };
+    if ($('#proj')) $('#proj').onchange = (e) => { this.pid = +e.target.value; localStorage.setItem('ct_pid', this.pid); this.render(); };
+    if ($('#top-share')) $('#top-share').onclick = () => typeof shareProjectModal === 'function' && shareProjectModal(curP);
+    $('#logout').onclick = async () => {
+      await this.api('/api/logout', { method: 'POST' }).catch(() => {});
+      this.me = null;
+      this.projects = [];
+      this.cache = {};
+      localStorage.removeItem('ct_me');
+      localStorage.removeItem('ct_projects');
+      localStorage.removeItem('ct_pid');
+      this.render();
+    };
     $('#bell').onclick = () => this.showInbox();
     this.refreshInbox();
     Offline.badge();
     const page = $('#page');
     if (!this.pid) { page.innerHTML = `<div class="card empty">Chưa có dự án. ${this.can('admin') ? '<a href="#/admin">Tạo dự án →</a>' : 'Liên hệ quản trị.'}</div>`; if (r !== 'admin') return; }
-    if (!this.navAllowed(r)) { page.innerHTML = '<div class="card empty">Bạn không có quyền xem mục này.</div>'; return; }
+    if (!this.navAllowed(r)) {
+      if (isGuest) { location.hash = '#/dash'; return; }
+      page.innerHTML = '<div class="card empty">Bạn không có quyền xem mục này.</div>';
+      return;
+    }
     const v = this.views[r] || this.views.dash;
     Promise.resolve(v(page, this.qs())).catch((e) => { page.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; });
   },
-  async renderLogin(app) {
-    let hints = { demo: false, users: [] };
-    try { hints = await fetch('/api/login-hints').then((r) => r.json()); } catch {}
-    const steps = ['Shop drawing, mẫu vật liệu & phòng mẫu trình duyệt đúng hạn', 'Đơn hàng xưởng, tiến độ sản xuất & FAT trước khi xuất hàng', 'Báo cáo ngày, nhân lực & chấm công — cả khi mất sóng', 'Ghim lỗi trên mặt bằng, biên bản ITP ký điện tử đa bên', 'Tiến độ CPM, kế hoạch 3 tuần, sản lượng & thanh toán'];
+  async renderLogin(app, forceMode) {
+    const sp = forceMode === 'admin' ? '' : this.shareParam();
+    let shareInfo = null, shareErr = '';
+    if (sp) {
+      try {
+        const res = await fetch('/api/share/' + encodeURIComponent(sp));
+        const data = await res.json();
+        if (res.ok) shareInfo = data; else shareErr = data.error || 'Đường link không hợp lệ';
+      } catch { shareErr = 'Không kiểm tra được đường link dự án'; }
+    }
+    const mode = shareInfo || shareErr ? 'share' : (forceMode || 'project');
+    const savedName = localStorage.getItem('ct_guest_name') || '';
+    const steps = [
+      'Mỗi dự án có 1 đường link chia sẻ & mật khẩu riêng biệt (giống Google Drive)',
+      'Dữ liệu từng dự án tách biệt hoàn toàn — ai có link & mật khẩu nào chỉ vào đúng dự án đó',
+      'Tài khoản Quản trị tổng đăng nhập 1 lần để kiểm soát toàn bộ danh mục dự án',
+      'Tiến độ CPM, Shop drawing, Đơn hàng xưởng, ITP 66 tiêu chuẩn, Google Sheet & AI',
+    ];
+
+    let rightHTML = '';
+    if (mode === 'share') {
+      if (shareErr) {
+        rightHTML = `<div class="lg-right">
+          <div class="lg-full">${LOGO.full}</div>
+          <h2>Link chia sẻ không hợp lệ</h2>
+          <p class="lg-sub" style="color:var(--red)">${esc(shareErr)}</p>
+          <p class="small muted">Đường link có thể đã bị Quản trị tổng đổi mới hoặc xoá. Hãy xin lại link chia sẻ mới nhất.</p>
+          <button type="button" class="lg-btn" id="lg-go-home">Quay lại trang đăng nhập <span>→</span></button>
+        </div>`;
+      } else if (!shareInfo.share_enabled) {
+        rightHTML = `<div class="lg-right">
+          <div class="lg-full">${LOGO.full}</div>
+          <h2>Dự án đang tạm khoá chia sẻ</h2>
+          <div class="lg-proj-box"><span class="code">${esc(shareInfo.code)}</span><h3>${esc(shareInfo.name)}</h3><p>${esc(shareInfo.package || shareInfo.location || '')}</p></div>
+          <p class="lg-sub" style="color:var(--red)">🔒 Quản trị tổng đang tắt truy cập qua đường link chia sẻ cho dự án này.</p>
+          <div class="lg-alt"><a id="lg-switch-admin">Bạn là Quản trị tổng? Đăng nhập tất cả dự án →</a></div>
+        </div>`;
+      } else if (!shareInfo.has_password) {
+        rightHTML = `<div class="lg-right">
+          <div class="lg-full">${LOGO.full}</div>
+          <h2>Dự án chưa đặt mật khẩu</h2>
+          <div class="lg-proj-box"><span class="code">${esc(shareInfo.code)}</span><h3>${esc(shareInfo.name)}</h3><p>${esc(shareInfo.package || shareInfo.location || '')}</p></div>
+          <p class="lg-sub" style="color:#a35a07">⚠ Dự án này chưa được thiết lập mật khẩu truy cập. Vui lòng liên hệ Quản trị tổng đặt mật khẩu trước khi chia sẻ.</p>
+          <div class="lg-alt"><a id="lg-switch-admin">Đăng nhập bằng tài khoản Quản trị tổng →</a></div>
+        </div>`;
+      } else {
+        rightHTML = `<form class="lg-right" id="lf-proj">
+          <div class="lg-full">${LOGO.full}</div>
+          <h2>Mở dự án được chia sẻ</h2>
+          <div class="lg-proj-box">
+            <span class="code">${esc(shareInfo.code)}</span>
+            <span class="chip ${shareInfo.share_role === 'viewer' ? 'a' : 'g'}" style="margin-left:6px">${shareInfo.share_role === 'viewer' ? '👁 Chỉ xem' : '✎ Kiểm tra & Cập nhật'}</span>
+            <h3>${esc(shareInfo.name)}</h3>
+            <p>${esc([shareInfo.package, shareInfo.location].filter(Boolean).join(' · ') || 'Hồ sơ dự án độc lập')}</p>
+          </div>
+          <input type="hidden" name="token" value="${esc(shareInfo.share_token)}">
+          <label>Họ tên của bạn (để ghi nhận lịch sử cập nhật)</label>
+          <div class="lg-inp">${ICON.user}<input name="full_name" value="${esc(savedName)}" placeholder="VD: KS. Nguyễn Văn Hùng" required></div>
+          <label>Mật khẩu riêng của dự án</label>
+          <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required autofocus placeholder="Nhập mật khẩu được chia sẻ"></div>
+          <button class="lg-btn">Mở dự án ${esc(shareInfo.code)} <span>→</span></button>
+          <div class="lg-alt"><a id="lg-switch-admin">Bạn là Quản trị tổng? Đăng nhập tất cả dự án →</a></div>
+        </form>`;
+      }
+    } else {
+      const isAdminTab = mode === 'admin';
+      rightHTML = `<div class="lg-right">
+        <div class="lg-full">${LOGO.full}</div>
+        <h2>Đăng nhập hệ thống</h2>
+        <p class="lg-sub">${isAdminTab ? 'Tài khoản Quản trị tổng — truy cập & quản lý toàn bộ dự án' : 'Vào riêng 1 dự án bằng Mã dự án (hoặc Link chia sẻ) + Mật khẩu dự án'}</p>
+        <div class="lg-tabs">
+          <button type="button" data-tab="project" class="${!isAdminTab ? 'on' : ''}">🔒 Vào 1 dự án</button>
+          <button type="button" data-tab="admin" class="${isAdminTab ? 'on' : ''}">👑 Quản trị tổng</button>
+        </div>
+        ${isAdminTab ? `<form id="lf-admin">
+          <label>Tài khoản Quản trị tổng</label>
+          <div class="lg-inp">${ICON.user}<input name="username" autocomplete="username" required autofocus placeholder="vd: andrew"></div>
+          <label>Mật khẩu</label>
+          <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required placeholder="••••••"></div>
+          <button class="lg-btn">Đăng nhập toàn bộ dự án <span>→</span></button>
+        </form>` : `<form id="lf-proj">
+          <label>Mã dự án hoặc dán Link chia sẻ</label>
+          <div class="lg-inp">${ICON.building}<input name="code" required autofocus placeholder="VD: DA26041 hoặc dán link https://.../?p=..."></div>
+          <label>Họ tên của bạn</label>
+          <div class="lg-inp">${ICON.user}<input name="full_name" value="${esc(savedName)}" required placeholder="VD: KS. Nguyễn Văn Hùng"></div>
+          <label>Mật khẩu riêng của dự án</label>
+          <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required placeholder="Nhập mật khẩu của dự án này"></div>
+          <button class="lg-btn">Mở dự án <span>→</span></button>
+        </form>`}
+      </div>`;
+    }
+
     app.innerHTML = `<div class="lg-bg"><div class="lg-card">
       <div class="lg-left">
         <div class="lg-brand"><div class="lg-logo">${LOGO.mark}</div><div><b>Quản lý dự án</b><span>Alliance · Interior Fit-out Project Management</span></div></div>
-        <h1>Điều hành dự án nội thất minh bạch theo thời gian thực</h1>
-        <p>Kết nối Ban giám đốc, Ban chỉ huy, Xưởng sản xuất, Thầu phụ, Tư vấn giám sát và Chủ đầu tư trên cùng một nền tảng Web App & PWA.</p>
+        <h1>Mỗi dự án là một không gian riêng biệt, bảo mật bằng link & mật khẩu</h1>
+        <p>Chia sẻ đường link từng dự án như Google Drive — chỉ người có đúng link và mật khẩu dự án mới được kiểm tra và cập nhật dữ liệu.</p>
         <ul>${steps.map((x) => `<li>${ICON.shield}<span>${x}</span></li>`).join('')}</ul>
-        <div class="lg-foot">${ICON.building}<span>${hints.demo ? 'Dự án mẫu: ' + esc(hints.project) : 'Công ty TNHH Xây dựng & Nội thất Cao cấp Alliance'}</span></div>
+        <div class="lg-foot">${ICON.building}<span>Công ty TNHH Xây dựng & Nội thất Cao cấp Alliance</span></div>
       </div>
-      <form class="lg-right" id="lf">
-        <div class="lg-full">${LOGO.full}</div><h2>Đăng nhập hệ thống</h2>
-        <p class="lg-sub">Sử dụng tài khoản được cấp theo vai trò tham gia dự án</p>
-        <label>Tài khoản hoặc email</label>
-        <div class="lg-inp">${ICON.user}<input name="username" autocomplete="username" required autofocus placeholder="vd: andrew"></div>
-        <label>Mật khẩu</label>
-        <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required placeholder="••••••"></div>
-        <button class="lg-btn">Đăng nhập vào dự án <span>→</span></button>
-        ${hints.users.length ? `<div class="lg-sep"></div><div class="lg-qh">Chọn nhanh tài khoản theo vai trò (mật khẩu: 123456)</div>
-        <div class="lg-q">${hints.users.map((u) => `<button type="button" class="lg-acc" data-u="${esc(u.username)}"><div><b>${esc(u.full_name)}</b><i class="pb ${POSC[u.position] || ''}">${esc(u.position || ROLE[u.role])}</i></div><span>${esc(POSN[u.position] || PARTY[u.party])} · ${esc(u.username)}</span></button>`).join('')}</div>` : ''}
-      </form></div></div>`;
-    $$('.lg-acc').forEach((b) => (b.onclick = () => { $$('.lg-acc').forEach((x) => x.classList.remove('on')); b.classList.add('on'); $('#lf').username.value = b.dataset.u; $('#lf').password.value = '123456'; }));
-    $('#lf').onsubmit = (e) => { e.preventDefault(); this.guard(async () => {
-      await this.api('/api/login', { method: 'POST', body: this.formData(e.target) });
-      this.me = await this.api('/api/me'); localStorage.setItem('ct_me', JSON.stringify(this.me));
-      await this.loadProjects(); this.render();
-    }); };
+      ${rightHTML}
+    </div></div>`;
+
+    $$('.lg-tabs button', app).forEach((b) => (b.onclick = () => this.renderLogin(app, b.dataset.tab)));
+    if ($('#lg-switch-admin', app)) {
+      $('#lg-switch-admin', app).onclick = () => {
+        history.replaceState(null, '', location.pathname);
+        this.renderLogin(app, 'admin');
+      };
+    }
+    if ($('#lg-go-home', app)) {
+      $('#lg-go-home', app).onclick = () => {
+        history.replaceState(null, '', location.pathname);
+        this.renderLogin(app, 'project');
+      };
+    }
+    if ($('#lf-admin', app)) {
+      $('#lf-admin', app).onsubmit = (e) => {
+        e.preventDefault();
+        this.guard(async () => {
+          await this.api('/api/login', { method: 'POST', body: this.formData(e.target) });
+          this.me = await this.api('/api/me');
+          this.cache = {};
+          localStorage.setItem('ct_me', JSON.stringify(this.me));
+          await this.loadProjects();
+          this.render();
+        });
+      };
+    }
+    if ($('#lf-proj', app)) {
+      $('#lf-proj', app).onsubmit = (e) => {
+        e.preventDefault();
+        this.guard(async () => {
+          const body = this.formData(e.target);
+          if (body.full_name) localStorage.setItem('ct_guest_name', body.full_name.trim());
+          const r = await this.api('/api/login-project', { method: 'POST', body });
+          this.me = await this.api('/api/me');
+          this.cache = {};
+          this.pid = r.project_id;
+          localStorage.setItem('ct_me', JSON.stringify(this.me));
+          localStorage.setItem('ct_pid', String(r.project_id));
+          await this.loadProjects();
+          location.hash = '#/dash';
+          this.render();
+        });
+      };
+    }
   },
   async refreshInbox() {
     if (!this.me || !this.pid || !navigator.onLine) return;
@@ -196,7 +365,7 @@ const App = {
   async tasks(force) { if (force || !this.cache['t' + this.pid]) { try { this.cache['t' + this.pid] = await this.api(this.P('/tasks')); localStorage.setItem('ct_tasks_' + this.pid, JSON.stringify(this.cache['t' + this.pid])); } catch (e) { const c = localStorage.getItem('ct_tasks_' + this.pid); if (c) this.cache['t' + this.pid] = JSON.parse(c); else throw e; } } return this.cache['t' + this.pid]; },
 };
 App.views.more = (page) => {
-  page.innerHTML = `<div class="ph"><h1>Tất cả chức năng</h1></div><div class="card"><div class="list">${App.NAV.filter((n) => n[0] !== 'sec').map((n) => `<a class="li" href="#/${n[0]}"><span style="width:24px;text-align:center">${n[1]}</span><div class="grow t1">${n[2]}</div>›</a>`).join('')}</div></div>`;
+  page.innerHTML = `<div class="ph"><h1>Tất cả chức năng</h1></div><div class="card"><div class="list">${App.NAV.filter((n) => n[0] !== 'sec' && App.navAllowed(n[0])).map((n) => `<a class="li" href="#/${n[0]}"><span style="width:24px;text-align:center">${n[1]}</span><div class="grow t1">${n[2]}</div>›</a>`).join('')}</div></div>`;
 };
 
 // ---------- Hàng đợi offline cho báo cáo ngày (IndexedDB, lưu cả ảnh) ----------
