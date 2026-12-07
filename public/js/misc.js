@@ -499,8 +499,8 @@ function projectModal(p, onDone) {
       <div class="field"><label>Các tầng (cách nhau dấu phẩy)</label><input name="levels" value="${v('levels')}" placeholder="VD: L1, L2, L3, L4"></div>
     </div>
     <div class="row">
-      <div class="field"><label>${isNew ? '🔒 Mật khẩu riêng cho dự án (giống Drive)' : '🔒 Đổi mật khẩu dự án (để trống nếu giữ nguyên)'}</label>
-        <div style="display:flex;gap:6px"><input name="access_pass" id="pm-pw" placeholder="VD: DA26041@2026" autocomplete="new-password" style="flex:1"><button class="btn sm" id="pm-gen" type="button">🎲 Ngẫu nhiên</button></div>
+      <div class="field"><label>${isNew ? '🔒 Mật khẩu riêng cho dự án * (bắt buộc)' : '🔒 Đổi mật khẩu dự án (để trống nếu giữ nguyên)'}</label>
+        <div style="display:flex;gap:6px"><input name="access_pass" id="pm-pw" ${isNew ? 'required minlength="4"' : 'minlength="4"'} placeholder="VD: DA26041@2026" autocomplete="new-password" style="flex:1"><button class="btn sm" id="pm-gen" type="button">🎲 Ngẫu nhiên</button></div>
       </div>
       ${isNew ? `<div class="field"><label>Quyền khi vào qua link chia sẻ</label><select name="share_role"><option value="manager">✎ Kiểm tra & Cập nhật dữ liệu</option><option value="viewer">👁 Chỉ xem</option></select></div>` : ''}
     </div>
@@ -727,27 +727,25 @@ App.views.admin = async (page, qs) => {
   if (tab === 'users') {
     App.cache.users = null;
     const users = await App.users();
-    const demoActive = users.filter((u) => u.active && u.id !== App.me.id && ['bgd','cht','ks.tran','ks.son','ks.da','ks.go','qaqc','qs','xuong','muahang','phongmau','thauphu','tvgs','cdt','vanhanh'].includes(u.username)).length;
     el.innerHTML = `<div class="hint" style="margin-bottom:12px">
-        <b>👑 Mô hình phân quyền gọn sạch kiểu Google Drive:</b> Chỉ giữ tài khoản <b>Quản trị tổng</b> (truy cập được TẤT CẢ dự án). Còn từng nhóm dự án sẽ dùng <b>Link chia sẻ + Mật khẩu riêng</b> ở tab <b>"🔗 Dự án & Link chia sẻ"</b> để chỉ vào đúng dự án của họ.
+        <b>👑 Tài khoản Quản trị tổng:</b> Chỉ giữ thông tin người quản trị (truy cập được <b>tất cả dự án</b> khi đăng nhập vào link tổng). Từng dự án riêng biệt sẽ dùng <b>Link chia sẻ + Mật khẩu dự án</b> tại tab <b>"🔗 Dự án & Link chia sẻ"</b>.
       </div>
-      ${isAdmin ? `<div class="btns" style="margin-bottom:12px">
-        <button class="btn pri" id="nu">＋ Thêm tài khoản Quản trị tổng</button>
-        ${demoActive ? `<button class="btn dan" id="dis-demo" type="button">🔒 Khoá ${demoActive} tài khoản mẫu cũ (chỉ giữ Quản trị tổng)</button>` : '<span class="chip g">✓ Đã khoá toàn bộ tài khoản mẫu cũ</span>'}
-      </div>` : ''}
-      <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Quyền truy cập</th><th>Trạng thái</th></tr></thead><tbody>
-      ${users.map((u) => `<tr class="${isAdmin ? 'click' : ''}" data-id="${u.id}"><td><b>${esc(u.full_name)}</b> ${u.role === 'admin' ? '<span class="chip g">Quản trị tổng · Tất cả dự án</span>' : ''}</td><td><code>${esc(u.username)}</code></td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${ROLE[u.role]} · ${PARTY[u.party]}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã khoá</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+      ${isAdmin ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="nu">＋ Thêm tài khoản Quản trị tổng</button></div>' : ''}
+      <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Quyền truy cập</th><th>Trạng thái</th>${isAdmin ? '<th class="right">Thao tác</th>' : ''}</tr></thead><tbody>
+      ${users.map((u) => `<tr><td><b>${esc(u.full_name)}</b> ${u.role === 'admin' ? '<span class="chip g">Quản trị tổng · Tất cả dự án</span>' : ''}</td><td><code>${esc(u.username)}</code></td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${ROLE[u.role]}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã khoá</span>'}</td>${isAdmin ? `<td class="right nowrap"><button class="btn sm" data-ue="${u.id}" type="button">✎ Sửa</button>${u.id !== App.me.id ? ` <button class="btn sm dan" data-ud="${u.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
     if (isAdmin) {
       $('#nu').onclick = () => userModal();
-      if ($('#dis-demo')) {
-        $('#dis-demo').onclick = () => App.guard(async () => {
-          if (!confirm(`Khoá toàn bộ ${demoActive} tài khoản mẫu cũ (mật khẩu 123456) để chỉ tài khoản Quản trị tổng vào được tất cả dự án?`)) return;
-          const r = await App.api('/api/users/disable-demo', { method: 'POST' });
-          App.toast(`Đã khoá ${r.disabled} tài khoản mẫu cũ!`);
+      $$('[data-ue]', el).forEach((b) => (b.onclick = () => userModal(users.find((u) => u.id === +b.dataset.ue))));
+      $$('[data-ud]', el).forEach((b) => (b.onclick = () => {
+        const u = users.find((x) => x.id === +b.dataset.ud);
+        if (!u) return;
+        App.guard(async () => {
+          if (!confirm(`Xoá vĩnh viễn tài khoản "${u.full_name} (${u.username})"?`)) return;
+          await App.api(`/api/users/${u.id}`, { method: 'DELETE' });
+          App.toast(`Đã xoá tài khoản ${u.username}`);
           App.render();
         });
-      }
-      $$('tr[data-id]').forEach((tr) => (tr.onclick = () => userModal(users.find((u) => u.id === +tr.dataset.id))));
+      }));
     }
   } else if (tab === 'project') {
     const canManage = App.canManageProjects();

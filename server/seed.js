@@ -13,27 +13,12 @@ module.exports = function seed(hash) {
   const D = (k) => A.n2d(T + k);
 
   tx(() => {
-    // ---------- Tài khoản theo chức danh ----------
-    const users = [
-      ['bgd', 'Trần Đức Thịnh', 'contractor', 'manager', 'BGĐ', null],
-      ['andrew', 'Andrew', 'contractor', 'admin', 'PM', null],
-      ['cht', 'Nguyễn Văn Hùng', 'contractor', 'manager', 'CHT', null],
-      ['ks.tran', 'Trần Minh Khoa', 'contractor', 'engineer', 'Kỹ sư', 'Vách & trần thạch cao'],
-      ['ks.son', 'Lê Thị Thu', 'contractor', 'engineer', 'Kỹ sư', 'Sơn bả & giấy dán tường'],
-      ['ks.da', 'Phạm Quốc Bảo', 'contractor', 'engineer', 'Kỹ sư', 'Ốp lát đá'],
-      ['ks.go', 'Võ Thanh Tâm', 'contractor', 'engineer', 'Kỹ sư', 'Đồ gỗ & sàn gỗ'],
-      ['qaqc', 'Đặng Minh Quân', 'contractor', 'engineer', 'QA/QC', null],
-      ['qs', 'Phạm Thu Hà', 'contractor', 'engineer', 'QS', null],
-      ['xuong', 'Bùi Văn Tuấn', 'contractor', 'engineer', 'Xưởng', 'Xưởng đồ gỗ Bình Dương'],
-      ['muahang', 'Nguyễn Thị Mai', 'contractor', 'engineer', 'Mua hàng', null],
-      ['phongmau', 'Hoàng Ngọc Lan', 'contractor', 'engineer', 'Phòng mẫu', null],
-      ['thauphu', 'Đội thạch cao Minh Phát', 'sub', 'engineer', 'Thầu phụ', 'Vách & trần thạch cao'],
-      ['tvgs', 'Đỗ Hải — TVGS', 'pmcs', 'manager', 'TVGS', null],
-      ['cdt', 'Bà Ngọc — Chủ đầu tư', 'owner', 'manager', 'CĐT', null],
-      ['vanhanh', 'Mr. James — Vận hành', 'owner', 'viewer', 'Vận hành', null],
-    ];
-    const uid = {};
-    for (const [u, n, p, r, pos, tr] of users) uid[u] = q.run('INSERT INTO users(username, pass, full_name, party, role, position, trade, email) VALUES (?,?,?,?,?,?,?,?)', u, hash('123456'), n, p, r, pos, tr, `${u.replace('.', '')}@alliance-demo.vn`).lastInsertRowid;
+    // ---------- Chỉ tạo duy nhất 1 tài khoản Quản trị tổng ----------
+    const adminId = q.run(
+      'INSERT INTO users(username, pass, full_name, party, role, position, trade, email) VALUES (?,?,?,?,?,?,?,?)',
+      'andrew', hash('123456'), 'Andrew', 'contractor', 'admin', 'PM', null, 'andrew@alliance.vn'
+    ).lastInsertRowid;
+    const uid = new Proxy({}, { get: () => adminId });
 
     // ---------- Dự án ----------
     const pStart = D(-75);

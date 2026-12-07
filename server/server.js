@@ -81,7 +81,40 @@ const makeShareToken = (code) => {
   const slug = String(code || 'duan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 16) || 'duan';
   return `${slug}-${crypto.randomBytes(4).toString('hex')}`;
 };
+const DEMO_USERNAMES = ['bgd', 'cht', 'ks.tran', 'ks.son', 'ks.da', 'ks.go', 'qaqc', 'qs', 'xuong', 'muahang', 'phongmau', 'thauphu', 'tvgs', 'cdt', 'vanhanh'];
+
+function purgeDemoUsers() {
+  const admin = q.get("SELECT id FROM users WHERE role='admin' AND active=1 AND username!='_project_member' ORDER BY id LIMIT 1");
+  if (!admin) return 0;
+  const ph = DEMO_USERNAMES.map(() => '?').join(',');
+  const victims = q.all(`SELECT id FROM users WHERE username IN (${ph}) AND id != ?`, ...DEMO_USERNAMES, admin.id);
+  if (!victims.length) return 0;
+  tx(() => {
+    for (const v of victims) {
+      q.run('DELETE FROM sessions WHERE user_id=?', v.id);
+      q.run('UPDATE tasks SET engineer_id=NULL WHERE engineer_id=?', v.id);
+      q.run('UPDATE reports SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE files SET created_by=? WHERE created_by=?', admin.id, v.id);
+      q.run('UPDATE defects SET assignee_id=NULL WHERE assignee_id=?', v.id);
+      q.run('UPDATE defects SET created_by=? WHERE created_by=?', admin.id, v.id);
+      q.run('UPDATE defect_log SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE records SET created_by=? WHERE created_by=?', admin.id, v.id);
+      q.run('UPDATE record_signers SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE rfis SET created_by=? WHERE created_by=?', admin.id, v.id);
+      q.run('UPDATE rfis SET answered_by=? WHERE answered_by=?', admin.id, v.id);
+      q.run('UPDATE deliveries SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE manpower SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE payments SET created_by=? WHERE created_by=?', admin.id, v.id);
+      q.run('UPDATE audit SET user_id=? WHERE user_id=?', admin.id, v.id);
+      q.run('UPDATE perf_reports SET updated_by=? WHERE updated_by=?', admin.id, v.id);
+      q.run('DELETE FROM users WHERE id=?', v.id);
+    }
+  });
+  return victims.length;
+}
+
 function ensureShareSetup() {
+  let changed = false;
   let guest = q.get("SELECT id FROM users WHERE username='_project_member'");
   if (!guest) {
     const r = q.run(
@@ -89,10 +122,17 @@ function ensureShareSetup() {
       hash(crypto.randomBytes(24).toString('hex'))
     );
     guest = { id: r.lastInsertRowid };
+    changed = true;
   }
+  const purged = purgeDemoUsers();
+  if (purged > 0) changed = true;
   const missing = q.all("SELECT id, code FROM projects WHERE share_token IS NULL OR share_token = ''");
   for (const p of missing) {
     q.run('UPDATE projects SET share_token=?, share_enabled=COALESCE(share_enabled,1), share_role=COALESCE(share_role,?) WHERE id=?', makeShareToken(p.code), 'manager', p.id);
+    changed = true;
+  }
+  if (changed && cloudSync.enabled) {
+    cloudSync.pushDb(DB_PATH, checkpoint).catch((e) => console.error('Share setup sync err:', e));
   }
   return guest.id;
 }
@@ -242,7 +282,7 @@ app.post('/api/login-project', wrap((req, res) => {
   );
   res.setHeader('Set-Cookie', `ct_sess=${tok}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax`);
   log({ id: guestUid }, 'project.login', `${p.code} (${displayName} · ${role})`);
-  return { ok: true, project_id: p.id, code: p.code, name: p.name };
+  return { ok: true, project_id: p.id, code: p.code, name: p.name, share_token: p.share_token };
 }));
 
 // Thẻ chọn nhanh tài khoản ở trang đăng nhập — chỉ hiện khi bật DEMO_LOGIN=1 (mặc định gọn sạch cho chế độ chia sẻ dự án)
@@ -288,43 +328,55 @@ function saveFiles(req, ref_type, ref_id, tag) {
 }
 const filesOf = (type, id) => q.all('SELECT id, tag, path, name, created FROM files WHERE ref_type=? AND ref_id=? ORDER BY id', type, id);
 
-// ---------- Người dùng ----------
+// ---------- Người dùng (chỉ giữ tài khoản Quản trị tổng) ----------
 app.get('/api/users', auth, wrap((req) => {
+  ensureShareSetup();
   if (req.user.scoped_project_id) {
     return q.all("SELECT id, full_name, party, role, position, trade, active FROM users WHERE username!='_project_member' AND active=1 ORDER BY party, full_name");
   }
-  return q.all("SELECT id, username, full_name, party, role, position, trade, phone, email, active FROM users WHERE username!='_project_member' ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, party, full_name");
+  return q.all("SELECT id, username, full_name, party, role, position, trade, phone, email, active FROM users WHERE username!='_project_member' ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, id");
 }));
 app.post('/api/users', auth, noGuest, can('admin'), wrap((req) => {
   const b = req.body;
   const r = q.run('INSERT INTO users(username, pass, full_name, party, role, trade, phone, email, position) VALUES (?,?,?,?,?,?,?,?,?)',
-    String(b.username).toLowerCase().trim(), hash(b.password || '123456'), b.full_name, b.party || 'contractor', b.role || 'engineer', b.trade || null, b.phone || null, b.email || null, b.position || null);
+    String(b.username).toLowerCase().trim(), hash(b.password || '123456'), b.full_name, b.party || 'contractor', b.role || 'admin', b.trade || null, b.phone || null, b.email || null, b.position || 'Quản trị');
   log(req.user, 'user.create', b.username);
   return { id: r.lastInsertRowid };
 }));
 app.put('/api/users/:id', auth, noGuest, can('admin'), wrap((req) => {
   const b = req.body;
-  q.run('UPDATE users SET full_name=?, party=?, role=?, trade=?, phone=?, email=?, position=?, active=? WHERE id=?', b.full_name, b.party, b.role, b.trade || null, b.phone || null, b.email || null, b.position || null, b.active ? 1 : 0, +req.params.id);
+  q.run('UPDATE users SET full_name=?, party=?, role=?, trade=?, phone=?, email=?, position=?, active=? WHERE id=?', b.full_name, b.party || 'contractor', b.role || 'admin', b.trade || null, b.phone || null, b.email || null, b.position || null, b.active ? 1 : 0, +req.params.id);
   if (b.password) q.run('UPDATE users SET pass=? WHERE id=?', hash(b.password), +req.params.id);
   if (!b.active) q.run('DELETE FROM sessions WHERE user_id=?', +req.params.id);
   log(req.user, 'user.update', { id: req.params.id, ...b, password: b.password ? '***' : undefined });
   return { ok: true };
 }));
-app.post('/api/users/disable-demo', auth, noGuest, can('admin'), wrap((req) => {
-  const demoUsers = ['bgd', 'cht', 'ks.tran', 'ks.son', 'ks.da', 'ks.go', 'qaqc', 'qs', 'xuong', 'muahang', 'phongmau', 'thauphu', 'tvgs', 'cdt', 'vanhanh'];
-  let count = 0;
+app.delete('/api/users/:id', auth, noGuest, can('admin'), wrap((req) => {
+  const id = +req.params.id;
+  if (id === req.user.id) throw new Error('Không thể tự xoá tài khoản Quản trị đang đăng nhập');
+  const u = q.get("SELECT id, username, role FROM users WHERE id=? AND username!='_project_member'", id);
+  if (!u) throw new Error('Không tìm thấy tài khoản');
   tx(() => {
-    for (const un of demoUsers) {
-      const u = q.get('SELECT id FROM users WHERE username=? AND active=1 AND id!=?', un, req.user.id);
-      if (u) {
-        q.run('UPDATE users SET active=0 WHERE id=?', u.id);
-        q.run('DELETE FROM sessions WHERE user_id=?', u.id);
-        count++;
-      }
-    }
+    q.run('DELETE FROM sessions WHERE user_id=?', id);
+    q.run('UPDATE tasks SET engineer_id=NULL WHERE engineer_id=?', id);
+    q.run('UPDATE reports SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE files SET created_by=? WHERE created_by=?', req.user.id, id);
+    q.run('UPDATE defects SET assignee_id=NULL WHERE assignee_id=?', id);
+    q.run('UPDATE defects SET created_by=? WHERE created_by=?', req.user.id, id);
+    q.run('UPDATE defect_log SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE records SET created_by=? WHERE created_by=?', req.user.id, id);
+    q.run('UPDATE record_signers SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE rfis SET created_by=? WHERE created_by=?', req.user.id, id);
+    q.run('UPDATE rfis SET answered_by=? WHERE answered_by=?', req.user.id, id);
+    q.run('UPDATE deliveries SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE manpower SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE payments SET created_by=? WHERE created_by=?', req.user.id, id);
+    q.run('UPDATE audit SET user_id=? WHERE user_id=?', req.user.id, id);
+    q.run('UPDATE perf_reports SET updated_by=? WHERE updated_by=?', req.user.id, id);
+    q.run('DELETE FROM users WHERE id=?', id);
   });
-  log(req.user, 'users.disable_demo', `disabled ${count} demo accounts`);
-  return { ok: true, disabled: count };
+  log(req.user, 'user.delete', u.username);
+  return { ok: true };
 }));
 app.get('/api/audit', auth, noGuest, can('admin'), wrap(() => q.all('SELECT a.*, u.full_name FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 300')));
 
@@ -348,8 +400,8 @@ app.post('/api/projects', auth, noGuest, can('admin', 'manager'), wrap((req) => 
   if (!code || !name) throw new Error('Vui lòng nhập Mã dự án và Tên dự án');
   const token = makeShareToken(code);
   const rawPass = String(b.access_pass || '').trim();
-  if (rawPass && rawPass.length < 4) throw new Error('Mật khẩu dự án tối thiểu 4 ký tự');
-  const passHash = rawPass ? hash(rawPass) : null;
+  if (rawPass.length < 4) throw new Error('Vui lòng đặt mật khẩu riêng cho dự án (tối thiểu 4 ký tự)');
+  const passHash = hash(rawPass);
   const shareRole = b.share_role === 'viewer' ? 'viewer' : 'manager';
   const r = q.run(
     'INSERT INTO projects(code, name, client, location, start, finish, cutoff, blocks, levels, package, contract_value, contract_vat, budget, advance_pct, retention_pct, retention_limit_pct, pay_days, sow, share_token, access_pass, share_enabled, share_role) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',

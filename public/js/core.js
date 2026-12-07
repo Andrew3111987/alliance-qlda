@@ -116,21 +116,26 @@ const App = {
     catch (e) { if (!navigator.onLine && localStorage.getItem('ct_me')) this.me = JSON.parse(localStorage.getItem('ct_me')); }
 
     const sp = this.shareParam();
-    if (sp && this.me) {
+    if (sp) {
       try {
         const info = await fetch('/api/share/' + encodeURIComponent(sp)).then((r) => (r.ok ? r.json() : null));
         if (info) {
-          if (this.me.is_project_guest && this.me.scoped_project_id !== info.id) {
-            // Đang mở link của dự án KHÁC → yêu cầu nhập mật khẩu dự án mới
-            this._pendingShare = info;
-            this.me = null;
-          } else {
-            // Quản trị tổng hoặc đúng dự án đang mở → chuyển thẳng vào dự án đó
+          if (this.me && this.me.is_project_guest && this.me.scoped_project_id === info.id) {
+            // Đã xác thực mật khẩu đúng dự án này → vào thẳng
             this.pid = info.id;
             localStorage.setItem('ct_pid', this.pid);
+          } else {
+            // Mở link dự án → luôn hiện màn hình yêu cầu mật khẩu dự án
+            // (Nếu Quản trị tổng đang đăng nhập sẵn trên cùng trình duyệt, lưu tạm _adminMe để có nút vào nhanh)
+            if (this.me && !this.me.is_project_guest) this._adminMe = this.me;
+            this.me = null;
           }
         }
       } catch {}
+    } else if (this.me && this.me.is_project_guest) {
+      // Đang ở link tổng (không có ?p=...) mà phiên là khách dự án → bắt buộc đăng nhập Quản trị tổng
+      this._guestMe = this.me;
+      this.me = null;
     }
 
     await this.loadProjects();
@@ -208,13 +213,13 @@ const App = {
         if (res.ok) shareInfo = data; else shareErr = data.error || 'Đường link không hợp lệ';
       } catch { shareErr = 'Không kiểm tra được đường link dự án'; }
     }
-    const mode = shareInfo || shareErr ? 'share' : (forceMode || 'project');
+    const mode = shareInfo || shareErr ? 'share' : (forceMode || 'admin');
     const savedName = localStorage.getItem('ct_guest_name') || '';
     const steps = [
+      'Link tổng dành riêng cho Quản trị tổng — đăng nhập 1 tài khoản để điều hành tất cả dự án',
       'Mỗi dự án có 1 đường link chia sẻ & mật khẩu riêng biệt (giống Google Drive)',
-      'Dữ liệu từng dự án tách biệt hoàn toàn — ai có link & mật khẩu nào chỉ vào đúng dự án đó',
-      'Tài khoản Quản trị tổng đăng nhập 1 lần để kiểm soát toàn bộ danh mục dự án',
-      'Tiến độ CPM, Shop drawing, Đơn hàng xưởng, ITP 66 tiêu chuẩn, Google Sheet & AI',
+      'Chỉ người có đúng đường link và mật khẩu dự án mới được xem & cập nhật dự án đó',
+      'Dữ liệu từng dự án tách biệt hoàn toàn: Tiến độ CPM, Shop drawing, Đơn hàng, ITP, AI & Google Sheet',
     ];
 
     let rightHTML = '';
@@ -241,12 +246,13 @@ const App = {
           <h2>Dự án chưa đặt mật khẩu</h2>
           <div class="lg-proj-box"><span class="code">${esc(shareInfo.code)}</span><h3>${esc(shareInfo.name)}</h3><p>${esc(shareInfo.package || shareInfo.location || '')}</p></div>
           <p class="lg-sub" style="color:#a35a07">⚠ Dự án này chưa được thiết lập mật khẩu truy cập. Vui lòng liên hệ Quản trị tổng đặt mật khẩu trước khi chia sẻ.</p>
+          ${this._adminMe ? `<button type="button" class="lg-btn" id="lg-admin-direct">👑 Vào thẳng bằng quyền Quản trị tổng (${esc(this._adminMe.full_name)}) →</button>` : ''}
           <div class="lg-alt"><a id="lg-switch-admin">Đăng nhập bằng tài khoản Quản trị tổng →</a></div>
         </div>`;
       } else {
         rightHTML = `<form class="lg-right" id="lf-proj">
           <div class="lg-full">${LOGO.full}</div>
-          <h2>Mở dự án được chia sẻ</h2>
+          <h2>Nhập mật khẩu dự án</h2>
           <div class="lg-proj-box">
             <span class="code">${esc(shareInfo.code)}</span>
             <span class="chip ${shareInfo.share_role === 'viewer' ? 'a' : 'g'}" style="margin-left:6px">${shareInfo.share_role === 'viewer' ? '👁 Chỉ xem' : '✎ Kiểm tra & Cập nhật'}</span>
@@ -259,25 +265,26 @@ const App = {
           <label>Mật khẩu riêng của dự án</label>
           <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required autofocus placeholder="Nhập mật khẩu được chia sẻ"></div>
           <button class="lg-btn">Mở dự án ${esc(shareInfo.code)} <span>→</span></button>
-          <div class="lg-alt"><a id="lg-switch-admin">Bạn là Quản trị tổng? Đăng nhập tất cả dự án →</a></div>
+          ${this._adminMe ? `<div class="lg-alt" style="margin-top:12px"><a id="lg-admin-direct">👑 Đang đăng nhập Quản trị tổng (${esc(this._adminMe.full_name)}) — Vào thẳng không cần mật khẩu →</a></div>` : ''}
+          <div class="lg-alt"><a id="lg-switch-admin">Bạn là Quản trị tổng? Đăng nhập link tổng →</a></div>
         </form>`;
       }
     } else {
       const isAdminTab = mode === 'admin';
       rightHTML = `<div class="lg-right">
         <div class="lg-full">${LOGO.full}</div>
-        <h2>Đăng nhập hệ thống</h2>
-        <p class="lg-sub">${isAdminTab ? 'Tài khoản Quản trị tổng — truy cập & quản lý toàn bộ dự án' : 'Vào riêng 1 dự án bằng Mã dự án (hoặc Link chia sẻ) + Mật khẩu dự án'}</p>
+        <h2>${isAdminTab ? 'Đăng nhập Quản trị tổng' : 'Vào riêng 1 dự án'}</h2>
+        <p class="lg-sub">${isAdminTab ? 'Link tổng hệ thống — đăng nhập bằng tài khoản Quản trị để truy cập tất cả dự án' : 'Nhập Mã dự án (hoặc dán Link chia sẻ) và Mật khẩu riêng của dự án đó'}</p>
         <div class="lg-tabs">
-          <button type="button" data-tab="project" class="${!isAdminTab ? 'on' : ''}">🔒 Vào 1 dự án</button>
           <button type="button" data-tab="admin" class="${isAdminTab ? 'on' : ''}">👑 Quản trị tổng</button>
+          <button type="button" data-tab="project" class="${!isAdminTab ? 'on' : ''}">🔒 Vào 1 dự án</button>
         </div>
         ${isAdminTab ? `<form id="lf-admin">
           <label>Tài khoản Quản trị tổng</label>
           <div class="lg-inp">${ICON.user}<input name="username" autocomplete="username" required autofocus placeholder="vd: andrew"></div>
           <label>Mật khẩu</label>
           <div class="lg-inp">${ICON.lock}<input name="password" type="password" autocomplete="current-password" required placeholder="••••••"></div>
-          <button class="lg-btn">Đăng nhập toàn bộ dự án <span>→</span></button>
+          <button class="lg-btn">Đăng nhập Quản trị tổng <span>→</span></button>
         </form>` : `<form id="lf-proj">
           <label>Mã dự án hoặc dán Link chia sẻ</label>
           <div class="lg-inp">${ICON.building}<input name="code" required autofocus placeholder="VD: DA26041 hoặc dán link https://.../?p=..."></div>
@@ -294,7 +301,7 @@ const App = {
       <div class="lg-left">
         <div class="lg-brand"><div class="lg-logo">${LOGO.mark}</div><div><b>Quản lý dự án</b><span>Alliance · Interior Fit-out Project Management</span></div></div>
         <h1>Mỗi dự án là một không gian riêng biệt, bảo mật bằng link & mật khẩu</h1>
-        <p>Chia sẻ đường link từng dự án như Google Drive — chỉ người có đúng link và mật khẩu dự án mới được kiểm tra và cập nhật dữ liệu.</p>
+        <p>Link tổng chỉ dành cho Quản trị tổng. Khi chia sẻ dự án (giống Google Drive), ai có đúng đường link và mật khẩu dự án mới vào kiểm tra và cập nhật dữ liệu.</p>
         <ul>${steps.map((x) => `<li>${ICON.shield}<span>${x}</span></li>`).join('')}</ul>
         <div class="lg-foot">${ICON.building}<span>Công ty TNHH Xây dựng & Nội thất Cao cấp Alliance</span></div>
       </div>
@@ -302,6 +309,17 @@ const App = {
     </div></div>`;
 
     $$('.lg-tabs button', app).forEach((b) => (b.onclick = () => this.renderLogin(app, b.dataset.tab)));
+    if ($('#lg-admin-direct', app) && this._adminMe && shareInfo) {
+      $('#lg-admin-direct', app).onclick = async () => {
+        this.me = this._adminMe;
+        this._adminMe = null;
+        this.pid = shareInfo.id;
+        localStorage.setItem('ct_pid', String(shareInfo.id));
+        history.replaceState(null, '', location.pathname + '#/dash');
+        await this.loadProjects();
+        this.render();
+      };
+    }
     if ($('#lg-switch-admin', app)) {
       $('#lg-switch-admin', app).onclick = () => {
         history.replaceState(null, '', location.pathname);
@@ -311,7 +329,7 @@ const App = {
     if ($('#lg-go-home', app)) {
       $('#lg-go-home', app).onclick = () => {
         history.replaceState(null, '', location.pathname);
-        this.renderLogin(app, 'project');
+        this.renderLogin(app, 'admin');
       };
     }
     if ($('#lf-admin', app)) {
@@ -340,7 +358,8 @@ const App = {
           localStorage.setItem('ct_me', JSON.stringify(this.me));
           localStorage.setItem('ct_pid', String(r.project_id));
           await this.loadProjects();
-          location.hash = '#/dash';
+          if (r.share_token) history.replaceState(null, '', `${location.pathname}?p=${encodeURIComponent(r.share_token)}#/dash`);
+          else location.hash = '#/dash';
           this.render();
         });
       };
