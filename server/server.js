@@ -43,7 +43,7 @@ if (cloudSync.enabled) {
       console.error('Cloud pull error:', e);
       return res.status(500).json({ error: 'Lỗi đồng bộ dữ liệu đám mây: ' + e.message });
     }
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !/\/(ai-import\/analyze|schedule\/preview|schedule\/boq-preview)$/.test(req.path)) {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !/\/(ai-import\/analyze|schedule\/preview|schedule\/boq-preview|projects\/parse-contract)$/.test(req.path)) {
       const origJson = res.json.bind(res);
       res.json = (body) => {
         if (res.statusCode >= 400) return origJson(body);
@@ -1304,6 +1304,15 @@ app.post('/api/p/:pid/ai-import/apply', auth, can('admin', 'manager', 'engineer'
   log(req.user, 'ai.import', out.stats);
   return out;
 }));
+app.post('/api/projects/parse-contract', auth, noGuest, can('admin', 'manager'), upMem.array('files', 5), async (req, res) => {
+  try {
+    const out = await AI.parseContractInfo(req.files || [], req.body?.rawText || '');
+    return res.json(out);
+  } catch (e) {
+    console.error('Contract parse error:', e);
+    return res.status(400).json({ error: e.message || 'Không đọc được thông tin từ file hợp đồng' });
+  }
+});
 
 // ---------- Cầu nối Tiến độ CPM Pro (:3456) ↔ Quản lý dự án Alliance (Kế hoạch vs Thực tế) ----------
 const CPM = require('./cpmBridge');

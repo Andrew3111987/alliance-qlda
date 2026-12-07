@@ -1,4 +1,5 @@
-// Nhập số liệu thông minh bằng AI (Gemini 2.5 Flash + Bộ phân tích Excel/Text nội bộ dự phòng)
+// Nhập số liệu thông minh bằng AI (Gemini / Claude + Bộ phân tích Excel/DOCX/Text nội bộ dự phòng)
+const zlib = require('zlib');
 const XLSX = require('xlsx');
 const { q, tx } = require('./db');
 const A = require('./analysis');
@@ -219,19 +220,27 @@ async function callGemini(apiKey, systemPrompt, textBundle, binaryFiles, modelNa
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 22000);
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
 
-    if (resp.status === 404 && model !== candidates[candidates.length - 1]) {
+    if ([404, 429, 500, 503].includes(resp.status) && model !== candidates[candidates.length - 1]) {
       lastErr = await resp.text();
       continue;
     }
@@ -958,6 +967,331 @@ function applyAiData(projectId, user, payload) {
   return { ok: true, stats };
 }
 
+// ---------- Đọc file Word (.docx) thuần Node (không cần cài thư viện ngoài) ----------
+function extractDocxText(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 30 || buf.readUInt32LE(0) !== 0x04034b50) return '';
+  const xmlParts = [];
+  let off = 0;
+  // Quét Central Directory (EOCD) để đọc chính xác ngay cả khi local header có data descriptor
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd >= 0) {
+    const cdSize = buf.readUInt32LE(eocd + 12);
+    const cdOff = buf.readUInt32LE(eocd + 16);
+    off = cdOff;
+    const end = Math.min(buf.length, cdOff + cdSize);
+    while (off + 46 <= end && buf.readUInt32LE(off) === 0x02014b50) {
+      const compMethod = buf.readUInt16LE(off + 10);
+      const compSize = buf.readUInt32LE(off + 20);
+      const nameLen = buf.readUInt16LE(off + 28);
+      const extraLen = buf.readUInt16LE(off + 30);
+      const commentLen = buf.readUInt16LE(off + 32);
+      const localOff = buf.readUInt32LE(off + 42);
+      const name = buf.slice(off + 46, off + 46 + nameLen).toString('utf8');
+      off += 46 + nameLen + extraLen + commentLen;
+      if (!/^word\/(document|header\d*)\.xml$/i.test(name)) continue;
+      if (localOff + 30 > buf.length || buf.readUInt32LE(localOff) !== 0x04034b50) continue;
+      const lNameLen = buf.readUInt16LE(localOff + 26);
+      const lExtraLen = buf.readUInt16LE(localOff + 28);
+      const dataStart = localOff + 30 + lNameLen + lExtraLen;
+      const slice = buf.slice(dataStart, dataStart + compSize);
+      try {
+        const rawXml = compMethod === 0 ? slice : compMethod === 8 ? zlib.inflateRawSync(slice) : null;
+        if (rawXml) xmlParts.push(rawXml.toString('utf8'));
+      } catch {}
+    }
+  }
+  if (!xmlParts.length) return '';
+  return xmlParts
+    .map((xml) =>
+      xml
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<\/w:tc>/g, ' | ')
+        .replace(/<w:br[^>]*\/>/g, '\n')
+        .replace(/<w:tab[^>]*\/>/g, '\t')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    )
+    .join('\n\n');
+}
+
+function parseVnDateText(s) {
+  if (!s) return null;
+  const m1 = String(s).match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+  if (m1) return isoDate(m1[0], null);
+  const m2 = String(s).match(/ng[aà]y\s*(\d{1,2})\s*th[aá]ng\s*(\d{1,2})\s*n[aă]m\s*(\d{4})/i);
+  if (m2) return `${m2[3]}-${String(+m2[2]).padStart(2, '0')}-${String(+m2[1]).padStart(2, '0')}`;
+  return null;
+}
+
+function parseMoneyFromClause(raw, unitHint = '') {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  let val = num(s);
+  if (!val) return 0;
+  const u = (unitHint || s).toLowerCase();
+  if (/t[yỷ]/.test(u) && val < 1e6) val = Math.round(val * 1e9);
+  else if (/tri[eệ]u/.test(u) && val < 1e6) val = Math.round(val * 1e6);
+  return Math.round(val);
+}
+
+function fallbackParseContract(text) {
+  const t = String(text || '');
+  const cleanLine = (v) => String(v || '').replace(/^[:\-–\s]+/, '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  const firstMatch = (re) => {
+    const m = t.match(re);
+    return m ? cleanLine(m[1]) : '';
+  };
+
+  let code =
+    firstMatch(/\b(DA\d{4,7}[A-Z0-9-]*)\b/i) ||
+    firstMatch(/(?:m[aã]\s*d[uự]\s*[aá]n|project\s*code)\s*[:\-]?\s*([A-Z0-9._\/-]{3,32})/i) ||
+    firstMatch(/(?:h[oợ]p\s*[dđ][oồ]ng\s*s[oố]|s[oố]\s*h[oợ]p\s*[dđ][oồ]ng|contract\s*no\.?)\s*[:\-]?\s*([A-Z0-9._\/-]{3,36})/i);
+  if (code) code = code.replace(/[.,;]+$/, '');
+
+  const name =
+    firstMatch(/(?:t[eê]n\s*d[uự]\s*[aá]n|d[uự]\s*[aá]n|c[oô]ng\s*tr[iì]nh|project(?:\s*name)?)\s*[:\-]\s*([^\n\r]{4,180})/i);
+  const pkg =
+    firstMatch(/(?:g[oó]i\s*th[aầ]u|h[aạ]ng\s*m[uụ]c\s*thi\s*c[oô]ng|ph[aạ]m\s*vi\s*h[oợ]p\s*[dđ][oồ]ng|package)\s*[:\-]\s*([^\n\r]{4,180})/i);
+  const client =
+    firstMatch(/(?:ch[uủ]\s*[dđ][aầ]u\s*t[uư]|b[eê]n\s*(?:a|giao\s*th[aầ]u)|employer|client)\s*[:\-]?\s*(?:b[eê]n\s*giao\s*th[aầ]u\s*[:\-]?\s*)?([^\n\r]{4,160})/i);
+  const location =
+    firstMatch(/(?:[dđ][iị]a\s*[dđ]i[eể]m(?:\s*(?:thi\s*c[oô]ng|c[oô]ng\s*tr[iì]nh|d[uự]\s*[aá]n))?|location|site\s*address)\s*[:\-]\s*([^\n\r]{4,160})/i);
+
+  const startStr = firstMatch(/(?:ng[aà]y\s*kh[oở]i\s*c[oô]ng|ng[aà]y\s*b[aắ]t\s*[dđ][aầ]u|commencement\s*date)\s*[:\-]?\s*([^\n\r]{6,50})/i);
+  const finishStr = firstMatch(/(?:ng[aà]y\s*ho[aà]n\s*th[aà]nh|ng[aà]y\s*b[aà]n\s*giao|completion\s*date)\s*[:\-]?\s*([^\n\r]{6,50})/i);
+  const durM = t.match(/(?:th[oờ]i\s*gian\s*(?:thi\s*c[oô]ng|th[uự]c\s*hi[eệ]n)|duration|ti[eế]n\s*[dđ][oộ])\s*[:\-]?\s*(\d{1,4})\s*(ng[aà]y|th[aá]ng|days?|months?)/i);
+
+  let start = parseVnDateText(startStr);
+  let finish = parseVnDateText(finishStr);
+  if (start && !finish && durM) {
+    const dVal = +durM[1];
+    const days = /th[aá]ng|month/i.test(durM[2]) ? dVal * 30 : dVal;
+    finish = A.n2d(A.d2n(start) + Math.max(1, days));
+  }
+
+  // Giá trị trước VAT & gồm VAT
+  let valNoVat = 0;
+  let valVat = 0;
+  const mNoVat = t.match(/(?:tr[uư][oớ]c\s*(?:thu[eế]\s*)?vat|ch[uư]a\s*(?:bao\s*g[oồ]m\s*)?vat|excl(?:uding)?\.?\s*vat)[^\d]{0,40}([\d.,]+)\s*(t[yỷ]|tri[eệ]u|vn[dđ]|[dđ][oồ]ng)?/i)
+    || t.match(/([\d.,]+)\s*(t[yỷ]|tri[eệ]u|vn[dđ]|[dđ][oồ]ng)?[^\n\r]{0,30}(?:ch[uư]a\s*(?:bao\s*g[oồ]m\s*)?vat|tr[uư][oớ]c\s*vat)/i);
+  if (mNoVat) valNoVat = parseMoneyFromClause(mNoVat[1], mNoVat[2]);
+
+  const mVat = t.match(/(?:[dđ][aã]\s*(?:bao\s*)?g[oồ]m\s*(?:thu[eế]\s*)?vat|sau\s*(?:thu[eế]\s*)?vat|g[oồ]m\s*vat|incl(?:uding)?\.?\s*vat)[^\d]{0,40}([\d.,]+)\s*(t[yỷ]|tri[eệ]u|vn[dđ]|[dđ][oồ]ng)?/i)
+    || t.match(/([\d.,]+)\s*(t[yỷ]|tri[eệ]u|vn[dđ]|[dđ][oồ]ng)?[^\n\r]{0,30}(?:[dđ][aã]\s*bao\s*g[oồ]m\s*vat|g[oồ]m\s*vat)/i);
+  if (mVat) valVat = parseMoneyFromClause(mVat[1], mVat[2]);
+
+  if (!valNoVat && !valVat) {
+    const mGen = t.match(/(?:gi[aá]\s*tr[iị]\s*h[oợ]p\s*[dđ][oồ]ng|t[oổ]ng\s*gi[aá]\s*tr[iị]|contract\s*(?:price|sum|value))[^\d]{0,50}([\d.,]+)\s*(t[yỷ]|tri[eệ]u|vn[dđ]|[dđ][oồ]ng)?/i);
+    if (mGen) valNoVat = parseMoneyFromClause(mGen[1], mGen[2]);
+  }
+  const vatRateM = t.match(/vat\s*(\d{1,2})\s*%/i) || t.match(/thu[eế]\s*(?:gtgt|vat)[^\d]{0,15}(\d{1,2})\s*%/i);
+  const vatRate = vatRateM ? +vatRateM[1] / 100 : 0.08;
+  const calcs = [];
+  if (valNoVat && !valVat) {
+    valVat = Math.round(valNoVat * (1 + vatRate));
+    calcs.push(`Tự tính Giá trị HĐ gồm VAT (${Math.round(vatRate * 100)}%): ${valVat.toLocaleString('vi-VN')} đ`);
+  } else if (valVat && !valNoVat) {
+    valNoVat = Math.round(valVat / (1 + vatRate));
+    calcs.push(`Tự tính Giá trị HĐ trước VAT (${Math.round(vatRate * 100)}%): ${valNoVat.toLocaleString('vi-VN')} đ`);
+  }
+
+  const advM = t.match(/(?:t[aạ]m\s*[uứ]ng|advance\s*payment)[^\d]{0,35}(\d+(?:[.,]\d+)?)\s*%/i);
+  const retM = t.match(/(?:gi[uữ]\s*l[aạ]i|b[aả]o\s*h[aà]nh|retention)[^\d]{0,35}(\d+(?:[.,]\d+)?)\s*%/i);
+  const payM = t.match(/(?:thanh\s*to[aá]n\s*trong\s*v[oò]ng|th[oờ]i\s*h[aạ]n\s*thanh\s*to[aá]n|within)\s*(\d{1,3})\s*(?:ng[aà]y|days?)/i);
+
+  const levelMatches = [...new Set((t.match(/\b(?:L\d{1,2}|T[aầ]ng\s*\d{1,2}|B\d)\b/gi) || []).map((x) => x.replace(/\s+/g, ' ').trim()))].slice(0, 12);
+  const blockRaw = (t.match(/(?:Th[aá]p\s*[A-Z0-9]+|Khu\s*(?:Public|Lobby|Villa|Podium|Spa|Nhà hàng|Ballroom|Bếp|Khách sạn)|Zone\s*\d+)/gi) || []).map((x) => x.trim());
+  const blockSeen = new Set();
+  const blockMatches = blockRaw.filter((x) => { const k = x.toLowerCase(); if (blockSeen.has(k)) return false; blockSeen.add(k); return true; }).slice(0, 10);
+
+  return {
+    mode: 'local_contract',
+    summary: 'Đã đọc & trích xuất thông tin hợp đồng bằng bộ phân tích nội bộ (gắn Gemini/Claude AI Key để đọc chính xác hơn cả PDF scan & ảnh chụp).',
+    calculations: calcs,
+    warnings: !name && !valNoVat ? ['Không đọc được nhiều văn bản — nếu file là PDF scan/ảnh chụp, hãy cấu hình Gemini hoặc Claude API Key trong mục ✦ Nhập số liệu AI.'] : [],
+    project: {
+      code,
+      name,
+      package: pkg,
+      client,
+      location,
+      start: start || '',
+      finish: finish || '',
+      contract_value: valNoVat || '',
+      contract_vat: valVat || '',
+      budget: '',
+      advance_pct: advM ? parseFloat(advM[1].replace(',', '.')) : '',
+      retention_pct: retM ? parseFloat(retM[1].replace(',', '.')) : '',
+      pay_days: payM ? +payM[1] : '',
+      blocks: blockMatches.join(', '),
+      levels: levelMatches.join(', '),
+      sow: [pkg, durM ? `Thời gian thi công: ${durM[1]} ${durM[2]}` : ''].filter(Boolean).join(' · '),
+    },
+  };
+}
+
+async function parseContractInfo(files = [], rawText = '') {
+  const cfg = getAiConfig();
+  const textParts = [];
+  const binaryFiles = [];
+
+  if (rawText && String(rawText).trim()) {
+    textParts.push(`=== VĂN BẢN HỢP ĐỒNG DÁN TRỰC TIẾP ===\n${String(rawText).trim()}`);
+  }
+
+  for (const f of files || []) {
+    const ext = String(f.originalname || '').toLowerCase();
+    if (/\.(xlsx|xlsm|xls|csv)$/i.test(ext)) {
+      const { text } = excelToTextTables(f.buffer, f.originalname);
+      if (text) textParts.push(text);
+    } else if (/\.docx$/i.test(ext)) {
+      const txt = extractDocxText(f.buffer);
+      if (txt) textParts.push(`=== FILE WORD: ${f.originalname} ===\n${txt}`);
+    } else if (/\.(txt|md|json)$/i.test(ext)) {
+      textParts.push(`=== FILE: ${f.originalname} ===\n${f.buffer.toString('utf8')}`);
+    } else if (/\.pdf$/i.test(ext) || /\.(png|jpe?g|webp|gif)$/i.test(ext)) {
+      const mime = /\.pdf$/i.test(ext)
+        ? 'application/pdf'
+        : /\.png$/i.test(ext)
+        ? 'image/png'
+        : /\.webp$/i.test(ext)
+        ? 'image/webp'
+        : 'image/jpeg';
+      binaryFiles.push({ originalname: f.originalname, mimetype: mime, buffer: f.buffer });
+    }
+  }
+
+  const textBundle = textParts.join('\n\n');
+  if (!textBundle.trim() && !binaryFiles.length) {
+    throw new Error('Vui lòng chọn file Hợp đồng (PDF, Word .docx, Excel, Ảnh chụp) hoặc dán nội dung hợp đồng!');
+  }
+
+  const today = A.today();
+  const contractPrompt = `Bạn là Chuyên viên Hợp đồng & Quản lý Dự án Thi công Nội thất (Contract Administrator / QS) của Công ty Alliance.
+Hôm nay là: ${today}.
+
+NHIỆM VỤ:
+Đọc kỹ tài liệu Hợp đồng / Thư trúng thầu (LOA) / Phụ lục hợp đồng đầu vào và trích xuất CHÍNH XÁC toàn bộ thông tin dự án để tự động điền vào biểu mẫu tạo dự án mới.
+
+QUY TẮC TRÍCH XUẤT & TÍNH TOÁN:
+1. Số tiền (contract_value, contract_vat, budget) PHẢI là số nguyên VNĐ (VD: 35000000000 cho 35 tỷ đồng). Nếu hợp đồng chỉ ghi giá trước VAT hoặc chỉ ghi giá sau VAT, hãy tự tính giá còn lại theo thuế suất VAT ghi trong hợp đồng (mặc định 8% hoặc 10% theo văn bản) và ghi chú vào mảng "calculations".
+2. Ngày tháng (start, finish) PHẢI theo định dạng "YYYY-MM-DD". Nếu hợp đồng chỉ ghi ngày khởi công + số ngày thi công (VD: 120 ngày), hãy tự cộng để ra ngày hoàn thành "finish".
+3. Tỷ lệ phần trăm (advance_pct, retention_pct) là số thực (VD: 20 cho 20%, 5 cho 5%). Hạn thanh toán (pay_days) là số ngày nguyên (VD: 30).
+4. "code": ưu tiên mã dự án nội bộ (VD: DA26041, DA25328) hoặc số hợp đồng rút gọn (VD: QNSV.HD.73).
+5. "blocks" và "levels": liệt kê các khu vực/tháp và các tầng thi công tìm thấy trong phạm vi công việc, cách nhau dấu phẩy.
+6. "sow": tóm tắt gọn phạm vi công việc (Fit-out / Built-in / Loose FF&E), số hợp đồng đầy đủ, và các mốc điều kiện thanh toán chính (3-6 dòng rõ ràng).
+7. Trường nào KHÔNG có trong hợp đồng thì để chuỗi rỗng "" hoặc null (KHÔNG tự bịa đặt).
+
+CHỈ TRẢ VỀ DUY NHẤT 1 OBJECT JSON HỢP LỆ theo đúng cấu trúc:
+{
+  "summary": "Tóm tắt 1-2 câu về hợp đồng vừa đọc",
+  "calculations": ["Các phép tính tự động đã thực hiện (nếu có)..."],
+  "warnings": ["Các thông tin còn thiếu hoặc cần kiểm tra lại (nếu có)..."],
+  "project": {
+    "code": "",
+    "name": "",
+    "package": "",
+    "client": "",
+    "location": "",
+    "start": "",
+    "finish": "",
+    "contract_value": 0,
+    "contract_vat": 0,
+    "budget": 0,
+    "advance_pct": null,
+    "retention_pct": null,
+    "pay_days": null,
+    "blocks": "",
+    "levels": "",
+    "sow": ""
+  }
+}`;
+
+  let parsed = null;
+  if (cfg.apiKey) {
+    try {
+      if (cfg.provider === 'claude') {
+        parsed = await callClaude(cfg.apiKey, contractPrompt, textBundle, binaryFiles, cfg.model);
+        parsed.mode = 'claude';
+        parsed.model = cfg.model;
+      } else {
+        parsed = await callGemini(cfg.apiKey, contractPrompt, textBundle, binaryFiles, cfg.model);
+        parsed.mode = 'gemini';
+        parsed.model = parsed._usedModel || cfg.model;
+      }
+    } catch (aiErr) {
+      if (!textBundle.trim()) throw aiErr;
+      parsed = fallbackParseContract(textBundle);
+      parsed.warnings = [...(parsed.warnings || []), `AI tạm thời không phản hồi (${aiErr.message}) — đã tự động trích xuất bằng bộ đọc nội bộ.`];
+    }
+  } else {
+    if (!textBundle.trim() && binaryFiles.length) {
+      throw new Error('File PDF / Ảnh chụp hợp đồng cần cấu hình Gemini hoặc Claude API Key (trong mục ✦ Nhập số liệu AI) để AI đọc trực tiếp. Hoặc bạn có thể tải file Word (.docx) / Excel hoặc dán văn bản hợp đồng!');
+    }
+    parsed = fallbackParseContract(textBundle);
+  }
+
+  // Chuẩn hoá kiểu dữ liệu trả về cho form
+  const pr = parsed.project || {};
+  const cleanNum = (v) => {
+    const n = num(v);
+    return n > 0 ? Math.round(n) : '';
+  };
+  const cleanFloat = (v) => {
+    if (v === null || v === undefined || v === '') return '';
+    const n = parseFloat(String(v).replace(',', '.'));
+    return Number.isFinite(n) ? n : '';
+  };
+
+  let cv = cleanNum(pr.contract_value);
+  let cvat = cleanNum(pr.contract_vat);
+  const calcs = Array.isArray(parsed.calculations) ? [...parsed.calculations] : [];
+  if (cv && !cvat) {
+    cvat = Math.round(cv * 1.08);
+    calcs.push(`Tự bổ sung giá trị gồm VAT 8%: ${cvat.toLocaleString('vi-VN')} đ`);
+  } else if (cvat && !cv) {
+    cv = Math.round(cvat / 1.08);
+    calcs.push(`Tự bổ sung giá trị trước VAT 8%: ${cv.toLocaleString('vi-VN')} đ`);
+  }
+
+  return {
+    ok: true,
+    mode: parsed.mode || 'local_contract',
+    model: parsed.model || '',
+    summary: parsed.summary || 'Đã trích xuất thông tin dự án từ hợp đồng.',
+    calculations: calcs,
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+    project: {
+      code: String(pr.code || '').trim(),
+      name: String(pr.name || '').trim(),
+      package: String(pr.package || '').trim(),
+      client: String(pr.client || '').trim(),
+      location: String(pr.location || '').trim(),
+      start: isoDate(pr.start, '') || '',
+      finish: isoDate(pr.finish, '') || '',
+      contract_value: cv,
+      contract_vat: cvat,
+      budget: cleanNum(pr.budget),
+      advance_pct: cleanFloat(pr.advance_pct),
+      retention_pct: cleanFloat(pr.retention_pct),
+      pay_days: cleanNum(pr.pay_days),
+      blocks: String(pr.blocks || '').trim(),
+      levels: String(pr.levels || '').trim(),
+      sow: String(pr.sow || '').trim(),
+    },
+  };
+}
+
 module.exports = {
   getAiConfig,
   getGeminiKey,
@@ -965,4 +1299,6 @@ module.exports = {
   setGeminiKey,
   analyzeWithAi,
   applyAiData,
+  parseContractInfo,
+  extractDocxText,
 };

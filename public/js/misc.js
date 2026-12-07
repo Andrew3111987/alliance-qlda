@@ -469,7 +469,24 @@ async function shareProjectModal(p, onDone) {
 function projectModal(p, onDone) {
   const isNew = !p || !p.id;
   const v = (k, def = '') => esc(p?.[k] ?? def);
-  const m = App.modal(isNew ? '＋ Tạo dự án mới' : `✎ Điều chỉnh thông tin dự án — ${esc(p.code)}`, `<form id="pmf">
+  const m = App.modal(isNew ? '＋ Tạo dự án mới' : `✎ Điều chỉnh thông tin dự án — ${esc(p.code)}`, `
+    <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:12px 14px;margin-bottom:14px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <b style="color:#14532d">📄 Nhập thông tin tự động từ Hợp đồng / LOA</b>
+        <span class="small muted">(PDF, Word .docx, Excel, Ảnh chụp trang hợp đồng)</span>
+        <span style="flex:1"></span>
+        <button class="btn sm" id="pm-ct-toggle-txt" type="button">📋 Dán văn bản</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input type="file" id="pm-ct-files" multiple accept=".pdf,.docx,.xlsx,.xlsm,.xls,.csv,.png,.jpg,.jpeg,.webp,.txt" style="flex:1;min-width:200px;background:#fff;padding:6px 8px;border:1px solid #cfd8d2;border-radius:8px;font-size:13px">
+        <button class="btn pri sm" id="pm-ct-run" type="button">✦ Đọc hợp đồng &amp; Tự điền</button>
+      </div>
+      <div id="pm-ct-txt-wrap" style="display:none;margin-top:8px">
+        <textarea id="pm-ct-text" rows="4" placeholder="Dán nhanh đoạn trích Hợp đồng / Thư trúng thầu LOA (Số HĐ, Tên dự án, Chủ đầu tư, Giá trị, Tạm ứng, Bảo hành, Tiến độ…)" style="width:100%;border:1px solid #cfd8d2;border-radius:8px;padding:8px;font-size:13px"></textarea>
+      </div>
+      <div id="pm-ct-res" class="small" style="margin-top:6px;display:none"></div>
+    </div>
+    <form id="pmf">
     <div class="row">
       <div class="field"><label>Mã dự án *</label><input name="code" value="${v('code')}" required placeholder="VD: DA26041"></div>
       <div class="field" style="grid-column:span 2"><label>Tên dự án *</label><input name="name" value="${v('name')}" required placeholder="VD: SONASEA PREMIER NHA TRANG - KHU PUBLIC"></div>
@@ -510,6 +527,67 @@ function projectModal(p, onDone) {
     foot: `${!isNew ? '<button class="btn dan" id="pm-del" type="button">🗑 Xoá dự án</button><button class="btn" id="pm-share" type="button">🔗 Chia sẻ & Mật khẩu</button><span style="flex:1"></span>' : ''}<button class="btn" data-close>Huỷ</button><button class="btn pri" id="pm-save" type="button">${isNew ? 'Tạo dự án' : 'Lưu thay đổi'}</button>`,
   });
 
+  if ($('#pm-ct-toggle-txt', m.el)) {
+    $('#pm-ct-toggle-txt', m.el).onclick = () => {
+      const w = $('#pm-ct-txt-wrap', m.el);
+      w.style.display = w.style.display === 'none' ? '' : 'none';
+      if (w.style.display === '') $('#pm-ct-text', m.el).focus();
+    };
+  }
+  if ($('#pm-ct-run', m.el)) {
+    $('#pm-ct-run', m.el).onclick = () => App.guard(async () => {
+      const fi = $('#pm-ct-files', m.el);
+      const txt = ($('#pm-ct-text', m.el)?.value || '').trim();
+      if (!fi.files?.length && !txt) {
+        App.toast('Vui lòng chọn file Hợp đồng (PDF, Word .docx, Excel, Ảnh) hoặc bấm "Dán văn bản"!', true);
+        return;
+      }
+      const btn = $('#pm-ct-run', m.el);
+      const box = $('#pm-ct-res', m.el);
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang đọc hợp đồng…';
+      box.style.display = '';
+      box.innerHTML = '<span class="muted">Đang trích xuất thông tin từ tài liệu hợp đồng…</span>';
+      try {
+        const fd = new FormData();
+        for (const f of fi.files || []) fd.append('files', f);
+        if (txt) fd.append('rawText', txt);
+        const r = await App.api('/api/projects/parse-contract', { method: 'POST', body: fd });
+        const pr = r.project || {};
+        const form = $('#pmf', m.el);
+        const fields = ['code', 'name', 'package', 'client', 'location', 'start', 'finish', 'contract_value', 'contract_vat', 'budget', 'advance_pct', 'retention_pct', 'pay_days', 'blocks', 'levels', 'sow'];
+        let filled = 0;
+        for (const k of fields) {
+          const val = pr[k];
+          if (val !== undefined && val !== null && val !== '') {
+            const inp = form.elements[k];
+            if (inp) {
+              inp.value = val;
+              inp.style.background = '#ecfdf5';
+              inp.style.borderColor = '#22c55e';
+              filled++;
+            }
+          }
+        }
+        // Nếu tạo mới và chưa có mật khẩu dự án → gợi ý mật khẩu theo mã dự án
+        if (isNew && $('#pm-pw', m.el) && !$('#pm-pw', m.el).value && pr.code) {
+          const pre = String(pr.code).replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8) || 'ALL';
+          $('#pm-pw', m.el).value = `${pre}@${Math.floor(1000 + Math.random() * 9000)}`;
+        }
+        const modeLbl = r.mode === 'claude' ? `Claude AI (${r.model})` : r.mode === 'gemini' ? `Gemini AI (${r.model})` : 'Bộ phân tích nội bộ';
+        box.innerHTML = `<div style="color:#14532d"><b>✅ Đã tự điền ${filled} mục từ Hợp đồng</b> (${esc(modeLbl)}): ${esc(r.summary || '')}</div>`
+          + (r.calculations?.length ? `<div class="muted" style="margin-top:3px">• ${r.calculations.map(esc).join('<br>• ')}</div>` : '')
+          + (r.warnings?.length ? `<div style="color:#a35a07;margin-top:3px">⚠ ${r.warnings.map(esc).join(' · ')}</div>` : '');
+        App.toast(`Đã trích xuất & điền ${filled} thông tin từ Hợp đồng — kiểm tra lại rồi bấm Lưu!`);
+      } catch (e) {
+        box.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+        throw e;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✦ Đọc hợp đồng & Tự điền';
+      }
+    });
+  }
   if ($('#pm-gen', m.el)) {
     $('#pm-gen', m.el).onclick = () => {
       const code = ($('#pmf [name=code]', m.el).value || 'ALL').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'ALL';
