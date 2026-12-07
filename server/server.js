@@ -161,15 +161,90 @@ app.get('/api/audit', auth, can('admin'), wrap(() => q.all('SELECT a.*, u.full_n
 
 // ---------- Dự án ----------
 app.get('/api/projects', auth, wrap(() => q.all('SELECT * FROM projects ORDER BY id')));
-app.post('/api/projects', auth, can('admin'), wrap((req) => {
-  const b = req.body;
-  const r = q.run('INSERT INTO projects(code, name, client, location, start, finish, cutoff, blocks, levels, package, contract_value) VALUES (?,?,?,?,?,?,?,?,?,?,?)', b.code, b.name, b.client, b.location, b.start, b.finish, b.cutoff || '20:30', b.blocks || '', b.levels || '', b.package || '', +b.contract_value || 0);
+app.post('/api/projects', auth, can('admin', 'manager'), wrap((req) => {
+  const b = req.body || {};
+  const code = String(b.code || '').trim();
+  const name = String(b.name || '').trim();
+  if (!code || !name) throw new Error('Vui lòng nhập Mã dự án và Tên dự án');
+  const r = q.run(
+    'INSERT INTO projects(code, name, client, location, start, finish, cutoff, blocks, levels, package, contract_value, contract_vat, budget, advance_pct, retention_pct, retention_limit_pct, pay_days, sow) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    code, name, b.client || '', b.location || '', b.start || A.today(), b.finish || A.today(),
+    b.cutoff || '20:30', b.blocks || '', b.levels || '', b.package || '',
+    +b.contract_value || 0, +b.contract_vat || 0, +b.budget || 0,
+    b.advance_pct !== undefined && b.advance_pct !== '' ? +b.advance_pct : null,
+    b.retention_pct !== undefined && b.retention_pct !== '' ? +b.retention_pct : null,
+    b.retention_limit_pct !== undefined && b.retention_limit_pct !== '' ? +b.retention_limit_pct : null,
+    b.pay_days !== undefined && b.pay_days !== '' ? +b.pay_days : null,
+    b.sow || ''
+  );
+  log(req.user, 'project.create', `${code} — ${name}`);
   return { id: r.lastInsertRowid };
 }));
-app.put('/api/p/:pid', auth, can('admin'), wrap((req) => {
-  const b = req.body;
-  q.run('UPDATE projects SET code=?, name=?, client=?, location=?, start=?, finish=?, cutoff=?, blocks=?, levels=?, package=?, contract_value=? WHERE id=?', b.code, b.name, b.client, b.location, b.start, b.finish, b.cutoff, b.blocks, b.levels, b.package || '', +b.contract_value || 0, pid(req));
+app.put('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
+  const b = req.body || {};
+  const id = pid(req);
+  const cur = q.get('SELECT * FROM projects WHERE id=?', id);
+  if (!cur) throw new Error('Không tìm thấy dự án');
+  q.run(
+    'UPDATE projects SET code=?, name=?, client=?, location=?, start=?, finish=?, cutoff=?, blocks=?, levels=?, package=?, contract_value=?, contract_vat=?, budget=?, advance_pct=?, retention_pct=?, retention_limit_pct=?, pay_days=?, sow=? WHERE id=?',
+    String(b.code || cur.code).trim(),
+    String(b.name || cur.name).trim(),
+    b.client ?? cur.client ?? '',
+    b.location ?? cur.location ?? '',
+    b.start || cur.start,
+    b.finish || cur.finish,
+    b.cutoff || cur.cutoff || '20:30',
+    b.blocks ?? cur.blocks ?? '',
+    b.levels ?? cur.levels ?? '',
+    b.package ?? cur.package ?? '',
+    b.contract_value !== undefined && b.contract_value !== '' ? +b.contract_value : (cur.contract_value || 0),
+    b.contract_vat !== undefined && b.contract_vat !== '' ? +b.contract_vat : (cur.contract_vat || 0),
+    b.budget !== undefined && b.budget !== '' ? +b.budget : (cur.budget || 0),
+    b.advance_pct !== undefined && b.advance_pct !== '' ? +b.advance_pct : cur.advance_pct,
+    b.retention_pct !== undefined && b.retention_pct !== '' ? +b.retention_pct : cur.retention_pct,
+    b.retention_limit_pct !== undefined && b.retention_limit_pct !== '' ? +b.retention_limit_pct : cur.retention_limit_pct,
+    b.pay_days !== undefined && b.pay_days !== '' ? +b.pay_days : cur.pay_days,
+    b.sow ?? cur.sow ?? '',
+    id
+  );
+  log(req.user, 'project.update', `${b.code || cur.code} — ${b.name || cur.name}`);
   return { ok: true };
+}));
+function deleteProjectCascade(id) {
+  tx(() => {
+    q.run('DELETE FROM defect_log WHERE defect_id IN (SELECT id FROM defects WHERE project_id=?)', id);
+    q.run('DELETE FROM record_signers WHERE record_id IN (SELECT id FROM records WHERE project_id=?)', id);
+    q.run('DELETE FROM deliveries WHERE material_id IN (SELECT id FROM materials WHERE project_id=?)', id);
+    for (const tbl of [
+      'reports', 'files', 'plans', 'defects', 'records', 'rfis', 'materials',
+      'commitments', 'constraints_', 'manpower', 'payments', 'vos', 'crit_tasks',
+      'handover_in', 'perf_reports', 'tasks', 'itps'
+    ]) {
+      q.run(`DELETE FROM ${tbl} WHERE project_id=?`, id);
+    }
+    try { q.run('DELETE FROM gsheet_links WHERE project_id=?', id); } catch {}
+    q.run('DELETE FROM projects WHERE id=?', id);
+  });
+}
+app.delete('/api/p/:pid', auth, can('admin', 'manager'), wrap((req) => {
+  const id = pid(req);
+  const total = q.get('SELECT COUNT(*) c FROM projects')?.c || 0;
+  if (total <= 1) throw new Error('Không thể xoá dự án duy nhất còn lại trong hệ thống');
+  const cur = q.get('SELECT code, name FROM projects WHERE id=?', id);
+  if (!cur) throw new Error('Không tìm thấy dự án');
+  deleteProjectCascade(id);
+  log(req.user, 'project.delete', `${cur.code} — ${cur.name}`);
+  return { ok: true };
+}));
+app.post('/api/projects/dedupe-demo', auth, can('admin', 'manager'), wrap((req) => {
+  const demos = q.all("SELECT id, code FROM projects WHERE code LIKE 'DEMO%' ORDER BY id");
+  const realCount = q.get("SELECT COUNT(*) c FROM projects WHERE code NOT LIKE 'DEMO%'")?.c || 0;
+  // Nếu đã có dự án thật thì có thể giữ tối đa 1 DEMO (hoặc xoá các bản trùng lặp)
+  const keep = demos.length > 0 && realCount === 0 ? 1 : (demos.length > 1 ? 1 : 0);
+  const toDel = demos.slice(keep);
+  for (const d of toDel) deleteProjectCascade(d.id);
+  log(req.user, 'project.dedupe', `deleted ${toDel.length} duplicate demo projects`);
+  return { ok: true, deleted: toDel.length };
 }));
 
 // ---------- Hạng mục / tiến độ gốc ----------

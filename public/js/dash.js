@@ -48,7 +48,7 @@ App.views.dash = async (page) => {
   const subOver = d.subs.filter((x) => ['shopdrawing', 'sample', 'mockup'].includes(x.kind)).reduce((a, x) => a + (x.over || 0), 0);
   const stage = (n, title, href, main, sub2, warn) => `<a class="card kpi ${warn ? 'warn' : ''}" href="#/${href}" style="position:relative"><div class="l"><span class="chip g" style="margin-right:6px">${n}</span>${title}</div><div class="v">${main}</div><div class="s">${sub2}</div></a>`;
   page.innerHTML = `<div class="ph"><div><h1>${esc(p.name)}</h1><p>${esc(p.package || p.client || '')} · ${esc(p.location || '')} · Hôm nay ${vnDate(todayVN())}</p></div><div class="sp"></div>
-    <div class="btns"><a class="btn pri" href="#/report">✍ Báo cáo hôm nay</a><a class="btn" href="#/ai">✦ Nhập số liệu AI</a></div></div>
+    <div class="btns">${App.can('admin', 'manager') ? '<button class="btn" id="dash-edit-p" type="button">✎ Sửa dự án</button>' : ''}<a class="btn pri" href="#/report">✍ Báo cáo hôm nay</a><a class="btn" href="#/ai">✦ Nhập số liệu AI</a></div></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:14px">
     ${stage(1, 'Hồ sơ kỹ thuật', 'submittals', `${subOpen} <span class="small muted" style="font-weight:500">chờ duyệt</span>`, `${subOver ? `<b style="color:var(--red)">${subOver} quá hạn</b> · ` : ''}${d.subRes?.ok || 0} đã duyệt A/B · RFI mở ${sub('rfi').n}`, subOver)}
     ${stage(2, 'Đặt hàng & sản xuất', 'orders', `${d.fac?.n || 0} <span class="small muted" style="font-weight:500">đơn xưởng</span>`, `${d.fac?.fatfail ? `<b style="color:var(--red)">${d.fac.fatfail} FAT không đạt</b> · ` : ''}${d.mat_late} đơn về trễ`, d.fac?.fatfail || d.mat_late)}
@@ -71,6 +71,7 @@ App.views.dash = async (page) => {
     <div class="card"><h2>Việc đang chậm nhất</h2>${d.late.length ? `<div class="list">${d.late.map((t) => `<a class="li" href="#/gantt?task=${t.id}"><div class="grow"><div class="t1">${esc(t.name)}</div><div class="small muted">${esc(t.wbs)} · hạn ${vnDate(t.finish)}</div></div><div style="width:120px">${progBar(t.pct, t.plan, true)}<div class="small muted right">${pct(t.pct)} / ${pct(t.plan)}</div></div></a>`).join('')}</div>` : '<div class="empty">Không có việc chậm</div>'}</div>
     <div class="card"><h2>Khó khăn đang chờ xử lý<span class="sp"></span><a class="btn sm" href="#/weekly">Tất cả →</a></h2>${d.constraints.length ? `<div class="list">${d.constraints.map((c) => `<div class="li"><span class="chip ${c.due < todayVN() ? 'r' : 'a'}">${vnDate(c.due)}</span><div class="grow"><div class="t1">${esc(c.title)}</div><div class="small muted">${esc(c.owner || 'Chưa có người xử lý')}${c.task_name ? ' · ' + esc(c.task_name) : ''}</div></div></div>`).join('')}</div>` : '<div class="empty">Không có khó khăn tồn đọng</div>'}</div>
   </div>`;
+  if ($('#dash-edit-p')) $('#dash-edit-p').onclick = () => projectModal(p);
 };
 
 App.views.analysis = async (page) => {

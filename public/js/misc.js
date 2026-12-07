@@ -262,25 +262,140 @@ App.views.qs = async (page) => {
 };
 
 /* ---------- Tổng quan các dự án (BGĐ) ---------- */
+function projectModal(p, onDone) {
+  const isNew = !p || !p.id;
+  const v = (k, def = '') => esc(p?.[k] ?? def);
+  const m = App.modal(isNew ? '＋ Tạo dự án mới' : `✎ Điều chỉnh thông tin dự án — ${esc(p.code)}`, `<form id="pmf">
+    <div class="row">
+      <div class="field"><label>Mã dự án *</label><input name="code" value="${v('code')}" required placeholder="VD: DA26041"></div>
+      <div class="field" style="grid-column:span 2"><label>Tên dự án *</label><input name="name" value="${v('name')}" required placeholder="VD: SONASEA PREMIER NHA TRANG - KHU PUBLIC"></div>
+    </div>
+    <div class="row">
+      <div class="field" style="grid-column:span 2"><label>Gói thầu / Phạm vi hợp đồng</label><input name="package" value="${v('package')}" placeholder="VD: Gói thầu thi công hoàn thiện nội thất"></div>
+      <div class="field"><label>Chủ đầu tư</label><input name="client" value="${v('client')}" placeholder="Tên Chủ đầu tư"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Địa điểm</label><input name="location" value="${v('location')}" placeholder="TP.HCM / Nha Trang / Hạ Long…"></div>
+      <div class="field"><label>Ngày khởi công *</label><input type="date" name="start" value="${v('start', todayVN())}" required></div>
+      <div class="field"><label>Ngày hoàn thành cam kết *</label><input type="date" name="finish" value="${v('finish', addDays(todayVN(), 90))}" required></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Giá trị HĐ trước VAT (đồng)</label><input type="number" step="any" name="contract_value" value="${p?.contract_value || ''}" placeholder="VD: 35000000000"></div>
+      <div class="field"><label>Giá trị HĐ gồm VAT (đồng)</label><input type="number" step="any" name="contract_vat" value="${p?.contract_vat || ''}"></div>
+      <div class="field"><label>Ngân sách dự toán (đồng)</label><input type="number" step="any" name="budget" value="${p?.budget || ''}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Tạm ứng (%)</label><input type="number" step="any" name="advance_pct" value="${p?.advance_pct ?? ''}" placeholder="20"></div>
+      <div class="field"><label>Giữ lại bảo hành (%)</label><input type="number" step="any" name="retention_pct" value="${p?.retention_pct ?? ''}" placeholder="5"></div>
+      <div class="field"><label>Hạn thanh toán (ngày)</label><input type="number" name="pay_days" value="${p?.pay_days ?? ''}" placeholder="30"></div>
+      <div class="field"><label>Giờ chốt báo cáo</label><input type="time" name="cutoff" value="${v('cutoff', '20:30')}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Các khối / khu vực (cách nhau dấu phẩy)</label><input name="blocks" value="${v('blocks')}" placeholder="VD: Tháp A, Tháp B, Khu Public"></div>
+      <div class="field"><label>Các tầng (cách nhau dấu phẩy)</label><input name="levels" value="${v('levels')}" placeholder="VD: L1, L2, L3, L4"></div>
+    </div>
+    <div class="field"><label>Ghi chú phạm vi công việc (SOW)</label><textarea name="sow" rows="2" placeholder="Mô tả ngắn phạm vi Fit-out, Built-in, Loose…">${v('sow')}</textarea></div>
+  </form>`, {
+    wide: true,
+    foot: `${!isNew ? '<button class="btn dan" id="pm-del" type="button">🗑 Xoá dự án</button><span style="flex:1"></span>' : ''}<button class="btn" data-close>Huỷ</button><button class="btn pri" id="pm-save" type="button">${isNew ? 'Tạo dự án' : 'Lưu thay đổi'}</button>`,
+  });
+
+  $('#pm-save', m.el).onclick = () => App.guard(async () => {
+    const f = $('#pmf', m.el);
+    if (!f.reportValidity()) return;
+    const data = App.formData(f);
+    if (isNew) {
+      const r = await App.api('/api/projects', { method: 'POST', body: data });
+      App.pid = r.id;
+      localStorage.setItem('ct_pid', r.id);
+    } else {
+      await App.api(`/api/p/${p.id}`, { method: 'PUT', body: data });
+    }
+    await App.loadProjects();
+    App.cache = {};
+    m.close();
+    App.toast(isNew ? 'Đã tạo dự án mới!' : 'Đã cập nhật thông tin dự án!');
+    if (onDone) onDone(); else App.render();
+  });
+
+  if (!isNew && $('#pm-del', m.el)) {
+    $('#pm-del', m.el).onclick = () => App.guard(async () => {
+      if (!confirm(`Xoá vĩnh viễn dự án "${p.code} — ${p.name}" cùng toàn bộ dữ liệu bên trong?`)) return;
+      await App.api(`/api/p/${p.id}`, { method: 'DELETE' });
+      await App.loadProjects();
+      App.cache = {};
+      m.close();
+      App.toast(`Đã xoá dự án ${p.code}`);
+      if (onDone) onDone(); else App.render();
+    });
+  }
+}
+
 App.views.portfolio = async (page) => {
-  const rows = await App.api('/api/portfolio');
+  const [rows, fullProjects] = await Promise.all([App.api('/api/portfolio'), App.api('/api/projects')]);
+  const byId = new Map(fullProjects.map((x) => [x.id, x]));
+  const canEdit = App.can('admin', 'manager');
+  const demoCount = fullProjects.filter((x) => String(x.code || '').startsWith('DEMO')).length;
   const tot = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  page.innerHTML = `<div class="ph"><div><h1>Tổng quan các dự án</h1><p>Dành cho Ban giám đốc / PM — tiến độ, sản lượng, thanh toán và rủi ro của tất cả dự án.</p></div></div>
+
+  page.innerHTML = `<div class="ph">
+    <div>
+      <h1>Tổng quan các dự án</h1>
+      <p>Dành cho Ban giám đốc / PM — theo dõi tổng hợp và tạo, điều chỉnh hoặc xoá thông tin từng dự án.</p>
+    </div>
+    <div class="sp"></div>
+    <div class="btns">
+      ${canEdit && demoCount > 1 ? `<button class="btn" id="pf-dedupe" type="button">🧹 Dọn ${demoCount - 1} dự án DEMO trùng</button>` : ''}
+      ${canEdit ? '<button class="btn pri" id="pf-new" type="button">＋ Tạo dự án mới</button>' : ''}
+    </div>
+  </div>
   <div class="grid g4 kpis" style="margin-bottom:14px">
     <div class="card kpi"><div class="l">Dự án đang triển khai</div><div class="v">${rows.length}</div><div class="s">${rows.filter((r) => r.spi < 0.95).length} dự án SPI(t) &lt; 0,95</div></div>
     <div class="card kpi"><div class="l">Tổng giá trị hợp đồng</div><div class="v">${vnd(tot('contract'))}</div></div>
     <div class="card kpi"><div class="l">Sản lượng lũy kế</div><div class="v">${vnd(tot('done'))}</div><div class="s">${pct(tot('done') / (tot('contract') || 1), 1)}</div></div>
     <div class="card kpi"><div class="l">Đã thu / được duyệt</div><div class="v">${vnd(tot('paid'))}</div><div class="s">được duyệt ${vnd(tot('approved'))}</div></div>
   </div>
-  <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Dự án</th><th>Tiến độ thực tế / KH</th><th class="right">SPI(t)</th><th class="right">Dự báo xong</th><th class="right">Sản lượng</th><th class="right">Đã thu</th><th class="right">Lỗi A</th><th class="right">HS quá hạn</th><th class="right">Đơn hàng trễ</th><th class="right">Nhân lực hôm nay</th></tr></thead><tbody>
+  <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Dự án</th><th>Tiến độ thực tế / KH</th><th class="right">SPI(t)</th><th class="right">Dự báo xong</th><th class="right">Sản lượng</th><th class="right">Đã thu</th><th class="right">Lỗi A</th><th class="right">HS quá hạn</th><th class="right">Đơn hàng trễ</th><th class="right">Nhân lực</th>${canEdit ? '<th class="right">Thao tác</th>' : ''}</tr></thead><tbody>
     ${rows.map((r) => `<tr class="click" data-id="${r.id}"><td><b>${esc(r.code)}</b><div class="small">${esc(r.name)}</div><div class="small muted">${esc(r.package || '')}</div></td>
       <td style="min-width:130px">${progBar(r.ev, r.pv, r.spi < 0.9)}<div class="small muted">${pct(r.ev)} / ${pct(r.pv)}</div></td>
       <td class="right"><span class="chip ${r.spi >= 0.98 ? 'g' : r.spi >= 0.9 ? 'a' : 'r'}">${r.spi.toFixed(2)}</span></td>
       <td class="right small">${vnDate(r.forecast)}<div style="${r.slip > 0 ? 'color:var(--red)' : ''}">${r.slip > 0 ? 'trễ ' + r.slip + ' ngày' : 'đúng hạn'}</div></td>
       <td class="right num">${vnd(r.done)}<div class="small muted">${pct(r.done / (r.contract || 1))} HĐ</div></td><td class="right num">${vnd(r.paid)}</td>
       <td class="right ${r.catA ? '' : 'muted'}" style="${r.catA ? 'color:var(--red);font-weight:700' : ''}">${r.catA}</td><td class="right" style="${r.sub_over ? 'color:var(--red);font-weight:700' : ''}">${r.sub_over}</td>
-      <td class="right" style="${r.ord_late ? 'color:var(--red);font-weight:700' : ''}">${r.ord_late}</td><td class="right num">${r.man}</td></tr>`).join('')}</tbody></table></div></div>`;
-  $$('tr[data-id]').forEach((tr) => (tr.onclick = () => { App.pid = +tr.dataset.id; localStorage.setItem('ct_pid', App.pid); App.go('dash'); }));
+      <td class="right" style="${r.ord_late ? 'color:var(--red);font-weight:700' : ''}">${r.ord_late}</td><td class="right num">${r.man}</td>
+      ${canEdit ? `<td class="right nowrap"><button class="btn sm" data-pedit="${r.id}" type="button">✎ Sửa</button> ${rows.length > 1 ? `<button class="btn sm dan" data-pdel="${r.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
+
+  $$('tr[data-id]', page).forEach((tr) => (tr.onclick = () => { App.pid = +tr.dataset.id; localStorage.setItem('ct_pid', App.pid); App.go('dash'); }));
+  if (canEdit) {
+    $('#pf-new').onclick = () => projectModal(null);
+    if ($('#pf-dedupe')) {
+      $('#pf-dedupe').onclick = () => App.guard(async () => {
+        if (!confirm('Xoá các dự án DEMO bị trùng lặp và chỉ giữ lại 1 bản mẫu?')) return;
+        const r = await App.api('/api/projects/dedupe-demo', { method: 'POST' });
+        await App.loadProjects();
+        App.cache = {};
+        App.toast(`Đã dọn sạch ${r.deleted} dự án DEMO trùng!`);
+        App.render();
+      });
+    }
+    $$('[data-pedit]', page).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      projectModal(byId.get(+b.dataset.pedit));
+    }));
+    $$('[data-pdel]', page).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      const proj = byId.get(+b.dataset.pdel);
+      if (!proj) return;
+      App.guard(async () => {
+        if (!confirm(`Xoá vĩnh viễn dự án "${proj.code} — ${proj.name}"?`)) return;
+        await App.api(`/api/p/${proj.id}`, { method: 'DELETE' });
+        await App.loadProjects();
+        App.cache = {};
+        App.toast(`Đã xoá dự án ${proj.code}`);
+        App.render();
+      });
+    }));
+  }
 };
 
 /* ---------- Kế hoạch 3 tuần (Last Planner) ---------- */
@@ -386,20 +501,35 @@ App.views.admin = async (page, qs) => {
       ${users.map((u) => `<tr class="${isAdmin ? 'click' : ''}" data-id="${u.id}"><td><b>${esc(u.full_name)}</b></td><td>${esc(u.username)}</td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${PARTY[u.party]}</td><td>${ROLE[u.role]}</td><td class="small">${esc(u.trade || '')}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã nghỉ</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
     if (isAdmin) { $('#nu').onclick = () => userModal(); $$('tr[data-id]').forEach((tr) => (tr.onclick = () => userModal(users.find((u) => u.id === +tr.dataset.id)))); }
   } else if (tab === 'project') {
-    const p = App.project || {};
-    el.innerHTML = `<div class="card" style="max-width:720px"><form id="pf"><fieldset ${isAdmin ? '' : 'disabled'} style="border:0;padding:0;margin:0">
-      <div class="row"><div class="field"><label>Mã dự án</label><input name="code" value="${esc(p.code || '')}" required></div><div class="field" style="grid-column:span 2"><label>Tên dự án</label><input name="name" value="${esc(p.name || '')}" required></div></div>
-      <div class="row"><div class="field" style="grid-column:span 2"><label>Gói thầu / phạm vi</label><input name="package" value="${esc(p.package || '')}" placeholder="VD: WP04 — Hoàn thiện nội thất L4–L20"></div><div class="field"><label>Giá trị HĐ (đồng)</label><input type="number" name="contract_value" value="${p.contract_value || ''}"></div></div>
-      <div class="row"><div class="field"><label>Chủ đầu tư</label><input name="client" value="${esc(p.client || '')}"></div><div class="field"><label>Địa điểm</label><input name="location" value="${esc(p.location || '')}"></div></div>
-      <div class="row"><div class="field"><label>Khởi công</label><input type="date" name="start" value="${p.start || ''}" required></div><div class="field"><label>Hoàn thành (cam kết)</label><input type="date" name="finish" value="${p.finish || ''}" required></div><div class="field"><label>Giờ chốt báo cáo</label><input type="time" name="cutoff" value="${p.cutoff || '20:30'}"></div></div>
-      <div class="row"><div class="field"><label>Các khối / tháp (phẩy)</label><input name="blocks" value="${esc(p.blocks || '')}"></div><div class="field"><label>Các tầng (phẩy)</label><input name="levels" value="${esc(p.levels || '')}"></div></div>
-      ${isAdmin ? `<div class="btns">${p.id ? '<button class="btn pri" data-m="save">Lưu dự án đang chọn</button>' : ''}<button class="btn" data-m="new">＋ Tạo dự án mới với thông tin này</button></div>` : ''}</fieldset></form></div>`;
-    $$('[data-m]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); App.guard(async () => {
-      const f = $('#pf'); if (!f.reportValidity()) return;
-      if (b.dataset.m === 'save') await App.api(`/api/p/${p.id}`, { method: 'PUT', body: App.formData(f) });
-      else { const r = await App.api('/api/projects', { method: 'POST', body: App.formData(f) }); App.pid = r.id; localStorage.setItem('ct_pid', r.id); }
-      await App.loadProjects(); App.toast('Đã lưu'); App.render();
-    }); }));
+    const canManage = App.can('admin', 'manager');
+    const projs = await App.api('/api/projects');
+    el.innerHTML = `${canManage ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="ap-new" type="button">＋ Tạo dự án mới</button></div>' : ''}
+      <div class="card" style="padding:0"><div class="tw"><table class="t">
+        <thead><tr><th>Mã & Tên dự án</th><th>Gói thầu / Chủ đầu tư</th><th>Thời gian</th><th class="right">Giá trị HĐ</th>${canManage ? '<th class="right">Thao tác</th>' : ''}</tr></thead>
+        <tbody>${projs.map((p) => `<tr style="${p.id === App.pid ? 'background:#f0fdf4' : ''}">
+          <td><b>${esc(p.code)}</b> ${p.id === App.pid ? '<span class="chip g">Đang chọn</span>' : ''}<div class="small">${esc(p.name)}</div><div class="small muted">${esc(p.location || '')}</div></td>
+          <td class="small"><div>${esc(p.package || '—')}</div><div class="muted">${esc(p.client || '')}</div></td>
+          <td class="small nowrap">${vnDate(p.start)} → ${vnDate(p.finish)}</td>
+          <td class="right num">${vnd(p.contract_value || 0)}</td>
+          ${canManage ? `<td class="right nowrap"><button class="btn sm" data-ae="${p.id}" type="button">✎ Sửa</button> ${projs.length > 1 ? `<button class="btn sm dan" data-ad="${p.id}" type="button">Xoá</button>` : ''}</td>` : ''}
+        </tr>`).join('')}</tbody>
+      </table></div></div>`;
+    if (canManage) {
+      $('#ap-new').onclick = () => projectModal(null);
+      $$('[data-ae]', el).forEach((b) => (b.onclick = () => projectModal(projs.find((x) => x.id === +b.dataset.ae))));
+      $$('[data-ad]', el).forEach((b) => (b.onclick = () => {
+        const p = projs.find((x) => x.id === +b.dataset.ad);
+        if (!p) return;
+        App.guard(async () => {
+          if (!confirm(`Xoá vĩnh viễn dự án "${p.code} — ${p.name}"?`)) return;
+          await App.api(`/api/p/${p.id}`, { method: 'DELETE' });
+          await App.loadProjects();
+          App.cache = {};
+          App.toast(`Đã xoá dự án ${p.code}`);
+          App.render();
+        });
+      }));
+    }
   } else if (tab === 'me') {
     el.innerHTML = `<div class="card" style="max-width:420px"><form id="mf"><div class="field"><label>Mật khẩu hiện tại</label><input type="password" name="old" required></div><div class="field"><label>Mật khẩu mới (≥ 6 ký tự)</label><input type="password" name="new" minlength="6" required></div><button class="btn pri">Đổi mật khẩu</button></form></div>`;
     $('#mf').onsubmit = (e) => { e.preventDefault(); App.guard(async () => { await App.api('/api/me/password', { method: 'POST', body: App.formData(e.target) }); e.target.reset(); App.toast('Đã đổi mật khẩu'); }); };
