@@ -1158,6 +1158,52 @@ async function pushActualsToCpm(projectId, user, opts = {}) {
   };
 }
 
+function checkExclusiveCpmLink(projectId, cpmProjectId) {
+  if (!cpmProjectId) return null;
+  const row = q.get(
+    'SELECT l.project_id, p.code, p.name FROM cpm_plan_links l JOIN projects p ON p.id=l.project_id WHERE l.cpm_project_id=? AND l.project_id!=?',
+    cpmProjectId,
+    projectId
+  );
+  return row || null;
+}
+
+function listAllCpmBindings() {
+  return q.all('SELECT l.project_id, l.cpm_project_id, p.code, p.name FROM cpm_plan_links l JOIN projects p ON p.id=l.project_id');
+}
+
+async function issueProjectOpenUrl(projectId, user) {
+  const link = getLink(projectId);
+  if (!link || !link.cpm_project_id) {
+    const err = new Error('Dự án này chưa được liên kết với kế hoạch CPM riêng — không thể truy cập CPM của dự án khác');
+    err.status = 404;
+    throw err;
+  }
+  const base = String(link.cpm_url || DEFAULT_CPM_URL).replace(/\/+$/, '');
+  const issued = await fetchJson(`${base}/api/scope-tokens`, {
+    method: 'POST',
+    body: JSON.stringify({
+      projectId: link.cpm_project_id,
+      label: user?.full_name || 'Thành viên dự án',
+      readonly: user?.role === 'viewer',
+    }),
+  });
+  return {
+    url: `${base}/?scope=${encodeURIComponent(issued.token)}`,
+    locked: true,
+    readonly: Boolean(issued.readonly),
+    cpm_project_id: issued.project_id,
+    cpm_project_code: issued.code || link.cpm_project_code || '',
+    cpm_project_name: issued.name || link.cpm_project_name || '',
+  };
+}
+
+async function getAdminOpenUrl(cpmUrl = DEFAULT_CPM_URL) {
+  const base = String(cpmUrl || DEFAULT_CPM_URL).replace(/\/+$/, '');
+  const r = await fetchJson(`${base}/api/admin-key`);
+  return { url: `${base}/?admin_key=${encodeURIComponent(r.adminKey)}` };
+}
+
 module.exports = {
   DEFAULT_CPM_URL,
   listRemoteCpmProjects,
@@ -1165,6 +1211,10 @@ module.exports = {
   buildPlanSnapshot,
   getLink,
   saveLink,
+  checkExclusiveCpmLink,
+  listAllCpmBindings,
+  issueProjectOpenUrl,
+  getAdminOpenUrl,
   applyPlanToAlliance,
   reconcilePlanVsActual,
   pushActualsToCpm,

@@ -1306,9 +1306,30 @@ const CPM = require('./cpmBridge');
 app.get('/api/cpm/remote-projects', auth, noGuest, can('admin', 'manager'), async (req, res) => {
   try {
     const out = await CPM.listRemoteCpmProjects(req.query.url || CPM.DEFAULT_CPM_URL);
+    const bindings = new Map(CPM.listAllCpmBindings().map((b) => [b.cpm_project_id, b]));
+    out.projects = (out.projects || []).map((p) => {
+      const b = bindings.get(p.id);
+      return b ? { ...p, linked_alliance_id: b.project_id, linked_alliance_code: b.code, linked_alliance_name: b.name } : p;
+    });
     return res.json(out);
   } catch (e) {
     return res.status(400).json({ error: e.message });
+  }
+});
+app.get('/api/cpm/admin-url', auth, noGuest, can('admin'), async (req, res) => {
+  try {
+    const out = await CPM.getAdminOpenUrl(req.query.url || CPM.DEFAULT_CPM_URL);
+    return res.json(out);
+  } catch (e) {
+    return res.status(400).json({ error: 'Không kết nối được máy chủ Tiến độ CPM Pro: ' + e.message });
+  }
+});
+app.get('/api/p/:pid/cpm/open-url', auth, async (req, res) => {
+  try {
+    const out = await CPM.issueProjectOpenUrl(pid(req), req.user);
+    return res.json(out);
+  } catch (e) {
+    return res.status(e.status || 400).json({ error: e.message || 'Không mở được link CPM riêng cho dự án này' });
   }
 });
 app.get('/api/p/:pid/cpm/reconcile', auth, wrap((req) => CPM.reconcilePlanVsActual(pid(req))));
@@ -1318,6 +1339,16 @@ app.post('/api/p/:pid/cpm/link-pull', auth, noGuest, can('admin', 'manager'), as
     const cpmUrl = b.cpmUrl || CPM.DEFAULT_CPM_URL;
     const cpmProjectId = b.cpmProjectId || CPM.getLink(pid(req))?.cpm_project_id;
     if (!cpmProjectId) return res.status(400).json({ error: 'Vui lòng chọn 1 dự án từ Tiến độ CPM Pro để liên kết' });
+    const conflict = CPM.checkExclusiveCpmLink(pid(req), cpmProjectId);
+    if (conflict && !b.forceReassign) {
+      return res.status(409).json({
+        error: `Kế hoạch CPM này đang được gắn riêng cho dự án ${conflict.code} (${conflict.name}). Mỗi dự án chỉ được gắn với CPM riêng của dự án đó!`,
+        conflict,
+      });
+    }
+    if (conflict && b.forceReassign) {
+      q.run('DELETE FROM cpm_plan_links WHERE project_id=?', conflict.project_id);
+    }
     const full = await CPM.fetchCpmProjectFull(cpmProjectId, cpmUrl);
     const snap = CPM.buildPlanSnapshot(full.projData, full.bundle);
     CPM.saveLink(pid(req), req.user, { cpmUrl, cpmProjectId, plan: snap, lastPull: now() });

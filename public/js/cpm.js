@@ -57,8 +57,16 @@ App.views.cpm = async (page, qs) => {
       </div>
     `, {
       wide: true,
-      foot: '<button class="btn" data-close type="button">Đóng</button><button class="btn pri" id="cpm-do-link" type="button">🔗 Liên kết &amp; Kéo kế hoạch</button>',
+      foot: `${App.can('admin') && !App.me.is_project_guest ? '<button class="btn" id="cpm-admin-open" type="button" title="Chỉ Quản trị tổng: mở toàn bộ danh sách dự án trên CPM Pro">👑 Mở CPM (Quản trị tổng)</button><span style="flex:1"></span>' : ''}<button class="btn" data-close type="button">Đóng</button><button class="btn pri" id="cpm-do-link" type="button">🔗 Liên kết &amp; Kéo kế hoạch</button>`,
     });
+
+    if ($('#cpm-admin-open', m.el)) {
+      $('#cpm-admin-open', m.el).onclick = () => App.guard(async () => {
+        const url = $('#cpm-url', m.el).value.trim() || 'http://localhost:3456';
+        const r = await App.api('/api/cpm/admin-url?url=' + encodeURIComponent(url));
+        window.open(r.url, '_blank', 'noopener');
+      });
+    }
 
     let selectedRemoteId = currentCpmId || '';
     const scanRemote = async () => {
@@ -74,7 +82,11 @@ App.views.cpm = async (page, qs) => {
         if (!selectedRemoteId || !res.projects.some((x) => x.id === selectedRemoteId)) selectedRemoteId = res.projects[0].id;
         box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${res.source === 'http' ? `🟢 Đã kết nối trực tiếp <b>${esc(res.url)}</b>` : `🟡 ${esc(res.note || 'Đọc trực tiếp từ cpm.db')}`}</div>
           <select class="inp" id="cpm-sel-proj" style="width:100%">
-            ${res.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === selectedRemoteId ? 'selected' : ''}>${p.code ? `[${esc(p.code)}] ` : ''}${esc(p.name)} · ${p.taskCount} việc${p.contractValue ? ' · ' + vnd(p.contractValue) : ''}</option>`).join('')}
+            ${res.projects.map((p) => {
+              const other = p.linked_alliance_id && p.linked_alliance_id !== App.pid;
+              const tag = other ? ` [🔒 Đã gắn ${p.linked_alliance_code}]` : (p.linked_alliance_id === App.pid ? ' [✓ Đang gắn dự án này]' : '');
+              return `<option value="${esc(p.id)}" ${p.id === selectedRemoteId ? 'selected' : ''}>${p.code ? `[${esc(p.code)}] ` : ''}${esc(p.name)} · ${p.taskCount} việc${p.contractValue ? ' · ' + vnd(p.contractValue) : ''}${esc(tag)}</option>`;
+            }).join('')}
           </select>`;
         $('#cpm-sel-proj', m.el).onchange = (e) => { selectedRemoteId = e.target.value; };
       } catch (e) {
@@ -171,7 +183,6 @@ App.views.cpm = async (page, qs) => {
       </div>
       <div class="sp"></div>
       <div class="btns">
-        <a class="btn" href="http://localhost:3456" target="_blank" rel="noopener">↗ Mở CPM Pro (:3456)</a>
         ${canLink ? '<button class="btn pri" id="cpm-connect-btn" type="button">🔗 Liên kết dự án CPM Pro</button>' : ''}
       </div>
     </div>
@@ -205,7 +216,7 @@ App.views.cpm = async (page, qs) => {
       ${canLink ? '<button class="btn pri" id="btn-push" type="button">📤 Đẩy Thực tế → CPM</button>' : ''}
       ${canLink ? '<button class="btn" id="btn-pull" type="button">🔄 Kéo lại Kế hoạch</button>' : ''}
       ${canLink ? '<button class="btn" id="btn-link" type="button">⚙ Đổi liên kết</button>' : ''}
-      <a class="btn" href="${esc(cpmUrl)}" target="_blank" rel="noopener">↗ Mở CPM Pro</a>
+      <button class="btn" id="btn-open-cpm" type="button" title="Chỉ mở đúng CPM của dự án này — các dự án khác bị khoá">🔒 Mở CPM dự án này</button>
     </div>
   </div>
 
@@ -242,6 +253,12 @@ App.views.cpm = async (page, qs) => {
   <div id="cpm-tab-body"></div>`;
 
   $$('.tabs button', page).forEach((b) => (b.onclick = () => App.go('cpm?tab=' + b.dataset.t)));
+  if ($('#btn-open-cpm', page)) {
+    $('#btn-open-cpm', page).onclick = () => App.guard(async () => {
+      const r = await App.api(App.P('/cpm/open-url'));
+      window.open(r.url, '_blank', 'noopener');
+    });
+  }
   if ($('#btn-link', page)) $('#btn-link', page).onclick = () => openLinkModal(cpmUrl, data.link.cpm_project_id);
   if ($('#btn-push', page)) $('#btn-push', page).onclick = () => openPushModal();
   if ($('#btn-pull', page)) {
@@ -367,15 +384,22 @@ App.views.cpm = async (page, qs) => {
     </div>`;
   }
 
-  // ===== TAB 5: NHÚNG TRỰC TIẾP GIAO DIỆN CPM PRO (:3456) =====
+  // ===== TAB 5: NHÚNG TRỰC TIẾP GIAO DIỆN CPM PRO (KHOÁ RIÊNG 1 DỰ ÁN) =====
   else if (tab === 'embed') {
-    body.innerHTML = `<div class="card" style="padding:10px">
-      <div class="btns" style="margin-bottom:10px;align-items:center">
-        <span class="small muted">Đang nhúng trực tiếp phần mềm Lập kế hoạch Tiến độ CPM Pro tại <code>${esc(cpmUrl)}</code>. Sau khi chỉnh sửa kế hoạch xong, bấm <b>🔄 Kéo lại Kế hoạch</b> ở trên để cập nhật bảng đối chiếu.</span>
-        <div class="sp"></div>
-        <a class="btn sm" href="${esc(cpmUrl)}" target="_blank" rel="noopener">↗ Mở toàn màn hình</a>
-      </div>
-      <iframe src="${esc(cpmUrl)}" style="width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff" title="Tiến độ CPM Pro"></iframe>
-    </div>`;
+    body.innerHTML = `<div class="card" style="padding:14px"><div class="small muted">🔒 Đang cấp phiên CPM riêng cho dự án <b>${esc(App.project?.code || '')}</b>…</div></div>`;
+    try {
+      const r = await App.api(App.P('/cpm/open-url'));
+      body.innerHTML = `<div class="card" style="padding:10px">
+        <div class="btns" style="margin-bottom:10px;align-items:center">
+          <span class="chip g">🔒 Khoá riêng dự án ${esc(r.cpm_project_code || App.project?.code || '')}</span>
+          <span class="small muted">Chỉ hiển thị kế hoạch CPM của riêng dự án này — các dự án khác đã bị chặn tuyệt đối.${r.readonly ? ' (Chế độ Chỉ xem)' : ''}</span>
+          <div class="sp"></div>
+          <a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Mở toàn màn hình</a>
+        </div>
+        <iframe src="${esc(r.url)}" style="width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff" title="Tiến độ CPM Pro"></iframe>
+      </div>`;
+    } catch (e) {
+      body.innerHTML = `<div class="card empty" style="color:var(--red)">${esc(e.message)}</div>`;
+    }
   }
 };
