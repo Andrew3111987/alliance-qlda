@@ -25,24 +25,24 @@ App.views.cpm = async (page, qs) => {
   };
 
   async function openLinkModal(currentUrl, currentCpmId) {
-    const defUrl = currentUrl || 'http://localhost:3456';
+    const defUrl = currentUrl || '/cpm';
     const m = App.modal('🔗 Liên kết Kế hoạch từ Tiến độ CPM Pro', `
       <div class="hint" style="margin-bottom:12px">
-        <b>Nguyên tắc phối hợp 2 phần mềm:</b><br>
-        • <b>Tiến độ CPM Pro</b> (<code>:3456</code>): Lập kế hoạch Tiến độ CPM, Mua hàng (PR/PO/WO), Shop drawing &amp; Mẫu, Ngân sách &amp; Dòng tiền.<br>
+        <b>2 phần mềm đã chạy chung trên cùng 1 máy chủ Cloud (và trên máy):</b><br>
+        • <b>Tiến độ CPM Pro</b> (<code>/cpm</code>): Lập kế hoạch Tiến độ CPM, Mua hàng (PR/PO/WO), Shop drawing &amp; Mẫu, Ngân sách &amp; Dòng tiền.<br>
         • <b>Quản lý dự án Alliance</b>: Cập nhật thực tế hiện trường hằng ngày, đối chiếu <b>Kế hoạch ↔ Thực tế</b> và đẩy % thực tế ngược sang CPM để tự điều chỉnh kế hoạch.
       </div>
       <div class="card" style="margin-bottom:12px;background:#f8faf9">
-        <h3 style="margin-top:0">Cách 1 · Kết nối trực tiếp máy chủ Tiến độ CPM Pro</h3>
+        <h3 style="margin-top:0">Cách 1 · Chọn dự án từ Tiến độ CPM Pro tích hợp (<code>/cpm</code>)</h3>
         <div style="display:flex;gap:8px;margin-bottom:10px">
-          <input class="inp" id="cpm-url" value="${esc(defUrl)}" placeholder="http://localhost:3456" style="flex:1">
+          <input class="inp" id="cpm-url" value="${esc(defUrl)}" placeholder="/cpm (tích hợp sẵn) hoặc http://localhost:3456" style="flex:1">
           <button class="btn" id="cpm-scan" type="button">↻ Quét dự án</button>
         </div>
-        <div id="cpm-remote-box"><div class="small muted">Đang kết nối ${esc(defUrl)}…</div></div>
+        <div id="cpm-remote-box"><div class="small muted">Đang tải danh sách dự án CPM…</div></div>
       </div>
       <div class="card" style="margin-bottom:12px">
-        <h3 style="margin-top:0">Cách 2 · Tải file sao lưu JSON từ CPM Pro (dùng khi chạy Online / Vercel)</h3>
-        <div class="small muted" style="margin-bottom:8px">Trong CPM Pro, bấm nút <b>SQLite · LAN → Tải bản sao lưu JSON</b> rồi chọn file tại đây:</div>
+        <h3 style="margin-top:0">Cách 2 · Tải file sao lưu JSON từ CPM Pro trên máy lên Cloud</h3>
+        <div class="small muted" style="margin-bottom:8px">Trong CPM Pro, bấm <b>SQLite LAN → Tải bản sao lưu toàn bộ DB (.json)</b> rồi chọn file tại đây — hệ thống tự nạp lên <code>/cpm</code> Cloud và liên kết ngay:</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <input type="file" id="cpm-file" accept=".json,application/json" style="flex:1">
           <select class="inp" id="cpm-file-proj" style="width:auto;display:none"></select>
@@ -62,7 +62,7 @@ App.views.cpm = async (page, qs) => {
 
     if ($('#cpm-admin-open', m.el)) {
       $('#cpm-admin-open', m.el).onclick = () => App.guard(async () => {
-        const url = $('#cpm-url', m.el).value.trim() || 'http://localhost:3456';
+        const url = $('#cpm-url', m.el).value.trim() || '/cpm';
         const r = await App.api('/api/cpm/admin-url?url=' + encodeURIComponent(url));
         window.open(r.url, '_blank', 'noopener');
       });
@@ -71,16 +71,16 @@ App.views.cpm = async (page, qs) => {
     let selectedRemoteId = currentCpmId || '';
     const scanRemote = async () => {
       const box = $('#cpm-remote-box', m.el);
-      const url = $('#cpm-url', m.el).value.trim() || 'http://localhost:3456';
+      const url = $('#cpm-url', m.el).value.trim() || '/cpm';
       box.innerHTML = '<div class="small muted">Đang quét danh sách dự án…</div>';
       try {
         const res = await App.api('/api/cpm/remote-projects?url=' + encodeURIComponent(url));
         if (!res.projects?.length) {
-          box.innerHTML = `<div class="small" style="color:#a35a07">${esc(res.error || 'Chưa có dự án nào trên máy chủ CPM Pro.')}</div>`;
+          box.innerHTML = `<div class="small" style="color:#a35a07">${esc(res.error || 'Chưa có dự án nào trong CPM Pro Cloud — bấm "👑 Mở CPM (Quản trị tổng)" để tạo mới hoặc chọn Cách 2 tải file JSON lên.')}</div>`;
           return;
         }
         if (!selectedRemoteId || !res.projects.some((x) => x.id === selectedRemoteId)) selectedRemoteId = res.projects[0].id;
-        box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${res.source === 'http' ? `🟢 Đã kết nối trực tiếp <b>${esc(res.url)}</b>` : `🟡 ${esc(res.note || 'Đọc trực tiếp từ cpm.db')}`}</div>
+        box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${res.source === 'builtin' ? '🟢 <b>Tiến độ CPM Pro tích hợp trên cùng máy chủ (Cloud / Local)</b>' : (res.source === 'http' ? `🟢 Đã kết nối trực tiếp <b>${esc(res.url)}</b>` : `🟡 ${esc(res.note || 'Đọc trực tiếp từ cpm.db')}`)}</div>
           <select class="inp" id="cpm-sel-proj" style="width:100%">
             ${res.projects.map((p) => {
               const other = p.linked_alliance_id && p.linked_alliance_id !== App.pid;
@@ -120,7 +120,7 @@ App.views.cpm = async (page, qs) => {
       const syncProcurement = $('#sy-proc', m.el).checked;
       const syncSubmittals = $('#sy-sub', m.el).checked;
       const syncMeta = $('#sy-meta', m.el).checked;
-      const cpmUrl = $('#cpm-url', m.el).value.trim() || 'http://localhost:3456';
+      const cpmUrl = $('#cpm-url', m.el).value.trim() || '/cpm';
 
       if (f) {
         const fd = new FormData();
@@ -203,7 +203,7 @@ App.views.cpm = async (page, qs) => {
   // ===== ĐÃ LIÊN KẾT — HIỂN THỊ BẢNG ĐỐI CHIẾU KẾ HOẠCH vs THỰC TẾ =====
   const S = data.summary;
   const sc = S.schedule, pr = S.procurement, sb = S.submittals, fn = S.finance;
-  const cpmUrl = data.link.cpm_url || 'http://localhost:3456';
+  const cpmUrl = data.link.cpm_url || '/cpm';
 
   page.innerHTML = `<div class="ph">
     <div>

@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { q, tx, DATA_DIR, DB_PATH, openDb, closeDb, checkpoint } = require('./db');
+const cpmStore = require('./cpmStore');
 const cloudSync = require('./cloudSync');
 const A = require('./analysis');
 
@@ -34,7 +35,10 @@ if (cloudSync.enabled) {
   app.use(async (req, res, next) => {
     if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads')) return next();
     try {
-      await cloudSync.pullDbIfNewer(DB_PATH, closeDb, openDb, seedIfEmpty);
+      await cloudSync.pullDbIfNewer(DB_PATH, closeDb, openDb, seedIfEmpty, 'db:congtruong.db');
+      if (/^\/api\/(cpm\/|p\/\d+\/cpm\/)/.test(req.path)) {
+        await cloudSync.pullDbIfNewer(cpmStore.DB_PATH, cpmStore.closeDb, cpmStore.openDb, null, 'db:cpm.db');
+      }
     } catch (e) {
       console.error('Cloud pull error:', e);
       return res.status(500).json({ error: 'Lỗi đồng bộ dữ liệu đám mây: ' + e.message });
@@ -1386,9 +1390,15 @@ app.post('/api/p/:pid/cpm/upload-backup', auth, can('admin', 'manager'), upMem.s
     };
   }
   const chosen = projects.find((p) => p.id === targetId) || projects[0];
-  const snap = CPM.buildPlanSnapshot(chosen, bundles[chosen.id] || {});
+  const chosenBundle = bundles[chosen.id] || {};
+  // Nạp luôn vào CPM Pro tích hợp (/cpm) để mở trực tiếp trên Vercel / Cloud
+  CPM.importBackupIntoBuiltin(chosen, chosenBundle, req.user?.full_name || 'Alliance QLDA');
+  if (cloudSync.enabled) {
+    cloudSync.pushDb(cpmStore.DB_PATH, cpmStore.checkpoint, 'db:cpm.db').catch((e) => console.error('CPM backup push err:', e));
+  }
+  const snap = CPM.buildPlanSnapshot(chosen, chosenBundle);
   CPM.saveLink(pid(req), req.user, {
-    cpmUrl: req.body?.cpmUrl || CPM.DEFAULT_CPM_URL,
+    cpmUrl: req.body?.cpmUrl || '/cpm',
     cpmProjectId: chosen.id,
     plan: snap,
     lastPull: now(),
@@ -1423,9 +1433,12 @@ app.delete('/api/p/:pid/cpm/link', auth, noGuest, can('admin', 'manager'), wrap(
 // ---------- Báo cáo tổng hợp (HTML in ra PDF) ----------
 app.get('/api/p/:pid/summary', auth, wrap((req) => require('./summary')(pid(req), req.query.date || A.today(), req.query.period || 'day', req.user)));
 
+// ---------- Tiến độ CPM Pro tích hợp trực tiếp tại /cpm (cùng server & Cloud Neon) ----------
+app.use('/cpm', require('./cpmRouter'));
+
 // ---------- Giao diện ----------
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
-app.get(/^\/(?!api|uploads).*/, (_, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
+app.get(/^\/(?!api|uploads|cpm).*/, (_, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
 if (!cloudSync.enabled) {
   seedIfEmpty();

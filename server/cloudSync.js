@@ -1,4 +1,4 @@
-// Lớp đồng bộ dữ liệu SQLite & tệp tải lên vào Neon PostgreSQL (cho Vercel Free lưu vĩnh viễn)
+// Lớp đồng bộ dữ liệu SQLite (congtruong.db + cpm.db) & tệp tải lên vào Neon PostgreSQL (cho Vercel Free lưu vĩnh viễn)
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
@@ -8,14 +8,14 @@ const enabled = Boolean(DATABASE_URL);
 
 let pool = null;
 let tableReady = false;
-let lastSyncedMs = 0;
+const lastSyncedByKey = new Map();
 
 function getPool() {
   if (!pool) {
     pool = new Pool({
       connectionString: DATABASE_URL,
       ssl: DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false },
-      max: 3,
+      max: 4,
       idleTimeoutMillis: 15000,
     });
   }
@@ -35,25 +35,26 @@ async function ensureTable() {
   tableReady = true;
 }
 
-async function pullDbIfNewer(dbPath, closeDb, reopenDb, seedIfEmpty) {
+async function pullDbIfNewer(dbPath, closeDb, reopenDb, seedIfEmpty, key = 'db:congtruong.db') {
   if (!enabled) return;
   await ensureTable();
   const p = getPool();
 
   const meta = await p.query(
-    "SELECT EXTRACT(EPOCH FROM updated_at) * 1000 AS ts FROM qlda_blobs WHERE key = 'db:congtruong.db'"
+    'SELECT EXTRACT(EPOCH FROM updated_at) * 1000 AS ts FROM qlda_blobs WHERE key = $1',
+    [key]
   );
 
   if (meta.rows.length === 0) {
-    // Lần đầu tiên trên Neon: đảm bảo đã seed rồi đẩy bản khởi tạo lên Neon
-    seedIfEmpty();
-    await pushDb(dbPath, () => {});
+    if (seedIfEmpty) seedIfEmpty();
+    await pushDb(dbPath, () => {}, key);
     return;
   }
 
   const remoteMs = Number(meta.rows[0].ts || 0);
-  if (remoteMs > lastSyncedMs || !fs.existsSync(dbPath)) {
-    const res = await p.query("SELECT data FROM qlda_blobs WHERE key = 'db:congtruong.db'");
+  const lastMs = lastSyncedByKey.get(key) || 0;
+  if (remoteMs > lastMs || !fs.existsSync(dbPath)) {
+    const res = await p.query('SELECT data FROM qlda_blobs WHERE key = $1', [key]);
     if (res.rows.length > 0 && res.rows[0].data) {
       closeDb();
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -62,12 +63,12 @@ async function pullDbIfNewer(dbPath, closeDb, reopenDb, seedIfEmpty) {
       }
       fs.writeFileSync(dbPath, res.rows[0].data);
       reopenDb();
-      lastSyncedMs = remoteMs;
+      lastSyncedByKey.set(key, remoteMs);
     }
   }
 }
 
-async function pushDb(dbPath, checkpointFn) {
+async function pushDb(dbPath, checkpointFn, key = 'db:congtruong.db') {
   if (!enabled) return;
   await ensureTable();
   if (checkpointFn) checkpointFn();
@@ -75,12 +76,12 @@ async function pushDb(dbPath, checkpointFn) {
   const buf = fs.readFileSync(dbPath);
   const res = await getPool().query(
     `INSERT INTO qlda_blobs(key, data, mime, updated_at)
-     VALUES ('db:congtruong.db', $1, 'application/x-sqlite3', NOW())
+     VALUES ($1, $2, 'application/x-sqlite3', NOW())
      ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
      RETURNING EXTRACT(EPOCH FROM updated_at) * 1000 AS ts`,
-    [buf]
+    [key, buf]
   );
-  if (res.rows[0]) lastSyncedMs = Number(res.rows[0].ts || Date.now());
+  if (res.rows[0]) lastSyncedByKey.set(key, Number(res.rows[0].ts || Date.now()));
 }
 
 async function saveUploadFile(filename, localPath, mime) {

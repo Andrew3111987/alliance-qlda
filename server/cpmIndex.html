@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Tiến độ CPM Pro — Microsoft Project &amp; ERP BOQ</title>
+  <meta name="description" content="Phần mềm lập &amp; kiểm soát tiến độ thi công CPM chuẩn Microsoft Project tích hợp ERP BOQ, Chi phí, Thu tiền, Đặt hàng, Mua hàng, Sản xuất, Shopdrawing &amp; Mẫu (SQLite LAN)">
+  <link rel="icon" type="image/png" href="/cpm/vendor/favicon.png">
+  <link rel="apple-touch-icon" href="/cpm/vendor/favicon.png">
+  <meta name="theme-color" content="#217346">
+  <link rel="stylesheet" href="/cpm/vendor/fonts.css">
+  <link rel="stylesheet" href="/cpm/css/base.css">
+  <link rel="stylesheet" href="/cpm/css/pro.css">
+  <script>
+    window.__TIENDO_OFFLINE = true;
+    window.__cpmHooks = window.__cpmHooks || {};
+    window.__cpmViews = window.__cpmViews || {};
+    (function(){
+      try {
+        var t = localStorage.getItem('tiendo-cpm-v1-theme') || 'light';
+        if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        if (t !== 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch(e) {}
+    })();
+  </script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <button class="btn ghost side-tog" id="sideTog" title="Thu gọn / Mở rộng thanh điều hướng (Alt+S)" aria-label="Bật tắt thanh điều hướng"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+    <div class="logo"><svg viewBox="0 0 256 256" aria-hidden="true"><rect x="8" y="8" width="240" height="240" rx="56" fill="#1F2A26"/><path d="M64 8h128a56 56 0 0 1 56 56H8a56 56 0 0 1 56-56z" fill="#2A3732"/><g fill="#8CA096"><rect x="43" y="30" width="6" height="14" rx="3"/><rect x="84" y="30" width="6" height="14" rx="3"/><rect x="125" y="30" width="6" height="14" rx="3"/><rect x="166" y="30" width="6" height="14" rx="3"/><rect x="207" y="30" width="6" height="14" rx="3"/></g><rect x="40" y="84" width="98" height="28" rx="10" fill="#D98F45"/><rect x="92" y="128" width="104" height="28" rx="10" fill="#E5545D"/><rect x="60" y="172" width="90" height="28" rx="10" fill="#4CA98D"/><path d="M138 98h14v30" fill="none" stroke="#C8D2CC" stroke-width="5"/><path d="M206 166l20 20-20 20-20-20z" fill="#FFFFFF"/><path d="M118 70V236" stroke="#E5545D" stroke-width="3" stroke-dasharray="7 7" opacity=".8"/></svg></div>
+    <div><b>Tiến độ CPM <span class="pro-tag">PRO</span></b></div>
+  </div>
+  <div class="projsel"><select id="projSel" aria-label="Chọn dự án"></select><span id="projMeta"></span><span class="chip" id="chkChip">Chuẩn</span></div>
+  <div class="tools">
+    <div class="tgrp" role="group" aria-label="Hoàn tác">
+    <button class="btn ghost" id="bUndo" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3 2 6l3 3"/><path d="M2 6h7a4 4 0 0 1 0 8H6"/></svg></button>
+    <button class="btn ghost" id="bRedo" title="Làm lại (Ctrl+Y)" aria-label="Làm lại"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m11 3 3 3-3 3"/><path d="M14 6H7a4 4 0 0 0 0 8h3"/></svg></button>
+    </div>
+    <div class="dd"><button class="btn" data-dd="m-file" aria-haspopup="true" title="Tạo mới, mở, lưu dự án &amp; sao lưu SQLite LAN"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg><span class="bl">Dự án</span><svg class="cv" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <div class="menu" id="m-file" hidden>
+        <button id="bNew" title="Tạo dự án mới — Dự án trống, điền thông tin ở trang Cấu hình"><span class="mi c-n"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></span><b>Dự án mới</b></button>
+        <button id="bOpen" title="Mở / quản lý dự án… — Chuyển dự án, nhân bản, đổi tên, xóa"><span class="mi c-n"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg></span><b>Mở / quản lý</b></button>
+        <hr>
+        <button id="bSave" title="Lưu file dự án (.json) — Tải về để lưu trữ hoặc gửi đồng nghiệp"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2h8l2 2v10H3z"/><path d="M5 2v4h5V2M5 14V9h6v5"/></svg></span><b>Lưu file .json</b></button>
+        <button data-do="impJson" title="Mở file dự án (.json) — File đã lưu từ phần mềm này"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M8.5 12V7.5M6.5 9.5l2-2 2 2"/></svg></span><b>Mở file .json</b></button>
+        <hr>
+        <button id="bFolder" hidden title="Thư mục dữ liệu — Tự lưu mọi thay đổi vào một thư mục trên máy"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/><path d="M6 9.5h4M8 7.5v4"/></svg><span class="fdot" id="fDot"></span></span><b id="fLbl">Thư mục dữ liệu</b></button>
+        <button data-do="lanMgr" title="Máy chủ SQLite mạng LAN — Sao lưu, khôi phục DB, xem địa chỉ LAN &amp; nhật ký"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8v4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V8"/></svg></span><b>SQLite LAN &amp; Sao lưu…</b></button>
+      </div></div>
+    <div class="dd"><button class="btn" data-dd="m-imp" aria-haspopup="true" title="Nhập tiến độ từ Excel, PDF, MS Project, BOQ"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2v8M5 7l3 3 3-3M3 13h10"/></svg><span class="bl">Nhập</span><svg class="cv" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <div class="menu" id="m-imp" hidden>
+        <h6>Tiến độ</h6>
+        <button data-do="impXlsx" title="Tiến độ từ Excel — .xlsx · .xls · .csv — tự nhận cột Tên, Số ngày, Mối quan hệ…"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M2 6h12M2 10h12M6.5 2v12"/></svg></span><b>Excel</b></button>
+        <button data-do="impPaste" title="Dán bảng sao chép từ Excel — Bôi đen vùng bảng rồi dán"><span class="mi c-n"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="2.5" width="9" height="12" rx="1.2"/><path d="M6 2.5V1.5h4v1M6 7h4M6 10h4"/></svg></span><b>Dán từ Excel</b></button>
+        <button data-do="impMsp" title="File MS Project — .xml (MS Project → Save As → XML Format)"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6 8h3M7 10.5h4"/></svg></span><b>MS Project (.xml)</b></button>
+        <button data-do="impPdf" title="Tiến độ dạng PDF — Đọc bảng công việc từ PDF xuất từ MS Project, Excel…"><span class="mi c-r"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13"/><path d="M6 9.5h4.5M6 12h3"/></svg></span><b>PDF</b></button>
+        <h6>Khối lượng &amp; ERP</h6>
+        <button data-do="impBoq" title="BOQ từ Excel — STT · Mã HM · Hạng mục · ĐVT · KL · Đơn giá · Thành tiền…"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><path d="M2 3.2h1.3v1.6M2 7.2h1.3v1.6M2 11.2h1.3v1.6" stroke-width="1.2"/></svg></span><b>BOQ (Excel)</b></button>
+        <button data-do="erpImp" title="Nhập dữ liệu ERP (Tender Order, Factory Order, Site Order, BOQ Excel)"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6 6v7.5M10.5 6v7.5"/></svg></span><b>Nhập từ ERP (BOQ / Đơn hàng)…</b></button>
+      </div></div>
+    <div class="dd"><button class="btn" data-dd="m-exp" aria-haspopup="true" title="Xuất tiến độ ra Excel, MS Project, PDF"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 10V2M5 5l3-3 3 3M3 13h10"/></svg><span class="bl">Xuất</span><svg class="cv" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <div class="menu" id="m-exp" hidden>
+        <button data-do="expXlsx" title="Excel có biểu đồ Gantt — Bảng tiến độ + Gantt theo thang đo + nguồn lực + báo cáo"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M2 6h12M2 10h12M6.5 2v12"/></svg></span><b>Excel + Gantt</b></button>
+        <button data-do="expMsp" title="File MS Project — Công việc, liên kết, lịch, nguồn lực, baseline"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6 8h3M7 10.5h4"/></svg></span><b>MS Project (.xml)</b></button>
+        <button data-do="expPdf" title="Bản in Gantt (PDF) — Khổ A2/A3/A4 ngang, có khung tên ký duyệt"><span class="mi c-r"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6V2h8v4M4 12H2V6h12v6h-2"/><path d="M4 9h8v5H4z"/></svg></span><b>In Gantt / PDF</b></button>
+      </div></div>
+    <div class="dd splitb"><button class="btn pri" id="bReport" title="Báo cáo tiến độ ngày (văn bản để gửi Zalo / email)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 2h6l3 3v9H4z"/><path d="M6 8h5M6 11h5"/></svg><span class="bl">Báo cáo ngày</span></button><button class="btn pri cvb" data-dd="m-rpt" aria-haspopup="true" title="Các báo cáo khác: in / PDF / Excel" aria-label="Các báo cáo khác"><svg class="cv" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <div class="menu rptm" id="m-rpt" hidden>
+        <button data-do="rptHere" title="Báo cáo của trang đang xem — In / PDF / Excel theo màn hình hiện tại"><span class="mi c-r"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6V2h8v4M4 12H2V6h12v6h-2"/><path d="M4 9h8v5H4z"/></svg></span><b>Trang đang xem</b></button>
+        <h6>Theo dõi</h6><button data-do="rptDash" title="Dashboard tổng hợp — Tình trạng toàn dự án"><span class="mi c-a"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="6" rx="1"/><rect x="9" y="2" width="5" height="3.5" rx="1"/><rect x="2" y="10" width="5" height="4" rx="1"/><rect x="9" y="7.5" width="5" height="6.5" rx="1"/></svg></span><b>Dashboard</b></button>
+        <button data-do="rptTrack" title="Theo dõi tiến độ — Việc đang làm, chậm, sắp bắt đầu"><span class="mi c-a"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg></span><b>Theo dõi tiến độ</b></button>
+        <button data-do="rptPort" title="Tổng hợp nhiều dự án — So sánh tiến độ, ngân sách, chi phí"><span class="mi c-a"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 1.8 5.2 8 8.4l6.2-3.2z"/><path d="m1.8 8 6.2 3.2L14.2 8M1.8 10.8 8 14l6.2-3.2"/></svg></span><b>Nhiều dự án</b></button>
+        <h6>Kế hoạch</h6>
+        <button data-do="rptLa3" title="Kế hoạch 3 tuần — Look-ahead · nhân công · vật tư"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3M6 6.5v7.5M10 6.5v7.5"/></svg></span><b>3 tuần tới</b></button>
+        <button data-do="rptCu" title="Kế hoạch đuổi bù (catch-up) — Chỉ tiêu theo tuần · việc cần đẩy nhanh"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12.5 6 8.5l2.5 2.5L14 5.5"/><path d="M10.5 5.5H14V9"/></svg></span><b>Đuổi bù</b></button>
+        <h6>Tài chính</h6>
+        <button data-do="rptCost" title="Giá trị &amp; chi phí nhân công — Giá trị HĐ, sản lượng, chi phí NC"><span class="mi c-g"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v4c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8v4c0 1.1 2.2 2 5 2s5-.9 5-2V8"/></svg></span><b>Giá trị &amp; NC</b></button>
+        <button data-do="rptBudget" title="Ngân sách &amp; EVM — BAC, PV, EV, AC, SPI, CPI"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6H8z"/><path d="M10 1.8A6 6 0 0 1 14.2 6H10z"/></svg></span><b>Ngân sách &amp; EVM</b></button>
+        <button data-do="rptBill" title="Nghiệm thu &amp; thu tiền — Lịch claim, IPC, công nợ"><span class="mi c-a"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.5h9v13l-2.2-1.3-2.3 1.3-2.3-1.3-2.2 1.3z"/><path d="M6 5h4M6 8h4"/></svg></span><b>Nghiệm thu &amp; thu tiền</b></button>
+        <h6>Cung ứng</h6>
+        <button data-do="rptPr" title="Trình duyệt shop &amp; mẫu — Hạn nộp, hạn duyệt"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14h12"/><path d="m3 11 7.5-7.5 2 2L5 13H3z"/></svg></span><b>Shop &amp; mẫu</b></button>
+        <button data-do="rptBuy" title="Mua hàng &amp; sản xuất — Đặt hàng, sản xuất, giao hàng"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 2h2l1.6 8.5h7.4l1.5-6H4.2"/><circle cx="6" cy="13.3" r="1"/><circle cx="12" cy="13.3" r="1"/></svg></span><b>Mua hàng &amp; SX</b></button>
+        <button data-do="rptNtp" title="Nhà thầu phụ — Hạn có NTP theo nhóm"><span class="mi c-b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.4"/><path d="M1.8 13.5c.4-2.6 2.1-4 4.2-4s3.8 1.4 4.2 4"/><path d="M10.5 3.3a2.4 2.4 0 0 1 0 4.5M12 9.7c1.3.5 2.1 1.8 2.3 3.8"/></svg></span><b>Nhà thầu phụ</b></button>
+      </div></div>
+    <div class="dd"><button class="btn ghost" id="bTheme" data-dd="m-theme" aria-haspopup="true" title="Giao diện (theme)" aria-label="Giao diện"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.6-1.3 1.4-1.3h1.6a2.6 2.6 0 0 0 2.6-2.6C14.2 4.1 11.4 1.8 8 1.8z"/><circle cx="4.8" cy="7.3" r=".9" fill="currentColor"/><circle cx="7" cy="4.6" r=".9" fill="currentColor"/><circle cx="10.4" cy="4.9" r=".9" fill="currentColor"/></svg></button>
+      <div class="menu thm" id="m-theme" hidden><h6>Giao diện</h6><div class="thm-list" id="thmList"></div></div></div>
+    <span class="sep hide-sm"></span>
+    <button class="stpill lanpill" id="lanPill" title="Máy chủ SQLite mạng LAN — Người dùng trực tuyến, sao lưu &amp; nhật ký"><span class="sdot ok" id="lanDot"></span><span id="lanText">SQLite LAN</span></button>
+    <button class="btn ghost" id="bHelp" title="Phím tắt & cài như ứng dụng (F1)" aria-label="Trợ giúp"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3v.4M8 11.6v.2"/></svg></button>
+    <button class="btn ghost" id="bFocus" title="Mở rộng vùng làm việc — ẩn thanh tiêu đề (Alt+F)" aria-label="Mở rộng vùng làm việc"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>
+  </div>
+</header>
+<div class="app-shell" id="appShell">
+  <aside class="app-side" id="appSide" aria-label="Điều hướng phân hệ">
+    <div class="side-scroll">
+      <div class="side-grp">
+        <div class="side-hdr">Tổng quan</div>
+        <button data-view="dash" title="Dashboard tổng hợp dự án"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="5" height="6" rx="1"/><rect x="9" y="2" width="5" height="3.5" rx="1"/><rect x="2" y="10" width="5" height="4" rx="1"/><rect x="9" y="7.5" width="5" height="6.5" rx="1"/></svg><span>Dashboard</span></button>
+        <button data-view="port" title="So sánh nhiều dự án (Portfolio)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2 1.8 5.2 8 8.4l6.2-3.2z"/><path d="m1.8 8 6.2 3.2L14.2 8M1.8 10.8 8 14l6.2-3.2"/></svg><span>Đa dự án</span></button>
+      </div>
+
+      <div class="side-grp">
+        <div class="side-hdr">Tiến độ · MS Project</div>
+        <button data-view="plan" title="Tiến độ tổng — Bảng WBS + Biểu đồ Gantt CPM"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2v12h12"/><rect x="4" y="3.5" width="5" height="2" rx=".6"/><rect x="6" y="7" width="6" height="2" rx=".6"/><rect x="9" y="10.5" width="4" height="2" rx=".6"/></svg><span>Tiến độ tổng (Gantt)</span></button>
+        <button data-view="network" title="Sơ đồ mạng CPM / PERT"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="2.5" width="4.5" height="3.5" rx=".8"/><rect x="10" y="2.5" width="4.5" height="3.5" rx=".8"/><rect x="10" y="10" width="4.5" height="3.5" rx=".8"/><path d="M6 4.2h4M8 4.2v7.5h2"/></svg><span>Sơ đồ mạng (PERT)</span></button>
+        <button data-view="resview" title="Resource Sheet &amp; Resource/Task Usage"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5.5" cy="5" r="2.2"/><path d="M1.8 13c.4-2.5 1.8-3.8 3.7-3.8s3.3 1.3 3.7 3.8"/><path d="M10.5 4h4M10.5 7.5h4M10.5 11h4"/></svg><span>Tài nguyên &amp; Phân bổ</span></button>
+        <button data-view="calview" title="Lịch thi công theo tháng (Calendar View)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3M5 9.5h2M9 9.5h2"/></svg><span>Lịch tháng</span></button>
+        <button data-view="la3w" title="Kế hoạch thi công 3 tuần (Look-ahead)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M6 6.5v7.5M10 6.5v7.5"/></svg><span>3 tuần tới</span></button>
+        <button data-view="catch" title="Kế hoạch đuổi bù tiến độ (Catch-up)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12.5 6 8.5l2.5 2.5L14 5.5"/><path d="M10.5 5.5H14V9"/></svg><span>Đuổi bù (Catch-up)</span></button>
+      </div>
+
+      <div class="side-grp">
+        <div class="side-hdr">ERP · BOQ · Tài chính</div>
+        <button data-view="erppro" title="Cập nhật dữ liệu ERP (Tender/Factory/Site Order) kiểm soát BOQ &amp; Tiến độ"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6 6v7.5M10.5 6v7.5"/></svg><span>ERP &amp; Kiểm soát BOQ</span><em class="side-new">ERP</em></button>
+        <button data-view="costpro" title="Quản lý Chi phí, P&amp;L, Phiếu chi (AP) &amp; Dòng tiền"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M5.5 10h2.5M10.5 10h1.5"/></svg><span>Chi phí, P&amp;L &amp; Dòng tiền</span></button>
+        <button data-view="billpro" title="Thu tiền đa chế độ, Hóa đơn VAT, Phát sinh VO &amp; Tuổi nợ"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4h11v8h-11z"/><circle cx="8" cy="8" r="2"/></svg><span>Thu tiền, HĐ &amp; VO</span></button>
+        <button data-view="cost" title="Giá trị BOQ &amp; Chi phí nhân công theo công việc"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v4c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8v4c0 1.1 2.2 2 5 2s5-.9 5-2V8"/></svg><span>Giá trị &amp; Nhân công</span></button>
+        <button data-view="budget" title="Ngân sách tài nguyên, EVM &amp; Mô phỏng What-If"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2a6 6 0 1 0 6 6H8z"/><path d="M10 1.8A6 6 0 0 1 14.2 6H10z"/></svg><span>Ngân sách &amp; EVM</span></button>
+        <button data-view="bill" title="Lịch Nghiệm thu &amp; Claim tự động theo FIDIC"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 1.5h9v13l-2.2-1.3-2.3 1.3-2.3-1.3-2.2 1.3z"/><path d="M6 5h4M6 8h4"/></svg><span>Lịch Claim FIDIC</span></button>
+      </div>
+
+      <div class="side-grp">
+        <div class="side-hdr">Cung ứng &amp; Kỹ thuật</div>
+        <button data-view="procpro" title="Đặt hàng (PR), Mua hàng (PO) &amp; Sản xuất xưởng (WO)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 4.5h8v7h-8zM9.5 7h3l2 2.5v2h-5z"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/></svg><span>Đặt hàng, Mua &amp; SX</span></button>
+        <button data-view="subpro" title="Sổ Shopdrawing (Rev/Code A-D) &amp; Sổ Mẫu vật liệu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2h7l3 3v9H3z"/><path d="M10 2v3h3M5.5 8h5M5.5 11h3.5"/></svg><span>Shopdrawing &amp; Mẫu</span></button>
+        <button data-view="supply" title="Kế hoạch cung ứng tính lùi tự động &amp; Nhà thầu phụ"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 13.5c.4-2.5 2-4 4.2-4s3.8 1.5 4.2 4"/><path d="M10.5 3.5a2.2 2.2 0 0 1 0 4.3M12 9.8c1.3.5 2.1 1.7 2.3 3.7"/></svg><span>Cung ứng &amp; NTP</span></button>
+      </div>
+
+      <div class="side-grp">
+        <div class="side-hdr">Hệ thống</div>
+        <button data-view="cfg" title="Cấu hình dự án, lịch làm việc &amp; ngày lễ"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg><span>Cấu hình dự án</span></button>
+        <button data-do="lanMgr" title="Quản lý SQLite mạng LAN, sao lưu &amp; nhật ký"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8v4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V8"/></svg><span>SQLite LAN &amp; Sao lưu</span></button>
+      </div>
+    </div>
+    <div class="side-foot">
+      <button id="sideCollapseBtn" title="Thu gọn thanh bên (Alt+S)"><span>◀ Thu gọn menu</span></button>
+    </div>
+  </aside>
+  <div class="app-main" id="appMain">
+
+
+
+
+<button class="focusx" id="focusX" title="Thoát chế độ mở rộng (Alt+F)">⤡ Hiện thanh tiêu đề</button>
+<main class="view" id="v-plan">
+  
+  <section class="msp-ribbon" id="mspRibbon" aria-label="Thanh công cụ Microsoft Project">
+    <div class="rib-tabs" role="tablist">
+      <button class="rib-file" id="ribFileBtn" title="Tệp &amp; Quản lý dự án">File</button>
+      <button class="rib-tab" role="tab" data-rtab="task" aria-selected="true">Task</button>
+      <button class="rib-tab" role="tab" data-rtab="resource" aria-selected="false">Resource</button>
+      <button class="rib-tab" role="tab" data-rtab="report" aria-selected="false">Report</button>
+      <button class="rib-tab" role="tab" data-rtab="project" aria-selected="false">Project</button>
+      <button class="rib-tab" role="tab" data-rtab="view" aria-selected="false">View</button>
+      <button class="rib-tab rib-fmt" role="tab" data-rtab="format" aria-selected="false">Gantt Chart Format</button>
+      <label class="rib-search" title="Tìm kiếm công việc, WBS, STT (Ctrl+K)"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="q" placeholder="Tìm công việc, WBS, STT… (Ctrl+K)" aria-label="Tìm công việc"></label>
+      <span class="rib-grow"></span>
+      <button class="rib-col" id="ribColBtn" title="Thu gọn / mở rộng Ribbon (nhấp đúp tab)">▴</button>
+    </div>
+
+    <!-- ==================== TAB 1: TASK ==================== -->
+    <div class="rib-body" data-rpane="task">
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-rgo="plan" title="Biểu đồ Gantt chuẩn"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M9 8v12"/><rect x="11" y="10.5" width="5" height="2" fill="#217346" stroke="none"/><rect x="13" y="14" width="6" height="2" fill="#2563EB" stroke="none"/><rect x="15" y="17" width="4" height="2" fill="#E11D48" stroke="none"/></svg><span>Gantt<br>Chart</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-rgo="network" title="Sơ đồ mạng CPM / PERT"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="4.5" height="3.5" rx=".7"/><rect x="10" y="2.5" width="4.5" height="3.5" rx=".7"/><rect x="10" y="10" width="4.5" height="3.5" rx=".7"/><path d="M6 4.2h4M8 4.2v7.5h2"/></svg>Network</button>
+            <button class="rb-sm" data-rgo="calview" title="Lịch tháng (Calendar View)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="11" rx="1.4"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/></svg>Calendar</button>
+            <button class="rb-sm" data-rgo="resview" title="Bảng tài nguyên (Resource Sheet)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="5.5" r="2.2"/><path d="M2 13.5c.5-2.6 2-4 4-4s3.5 1.4 4 4"/><path d="M11 5h3.5M11 8.5h3.5"/></svg>Resource</button>
+          </div>
+        </div>
+        <div class="rib-lbl">View</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-do="impPaste" title="Dán bảng từ Excel"><svg viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="1.7"><rect x="5" y="4" width="14" height="17" rx="2" fill="#FEF3C7"/><path d="M9 4V2.5h6V4M8.5 10h7M8.5 14h7M8.5 17.5h4.5"/></svg><span>Paste</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-ract="copy" title="Sao chép ô đang chọn (Ctrl+C)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="9" height="9" rx="1.2"/><path d="M11 5V3.2A1.2 1.2 0 0 0 9.8 2H3.2A1.2 1.2 0 0 0 2 3.2v6.6A1.2 1.2 0 0 0 3.2 11H5"/></svg>Copy</button>
+            <button class="rb-sm" data-do="insDup" title="Nhân bản việc / hạng mục"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M8 3v10"/></svg>Duplicate</button>
+            <button class="rb-sm danger" id="aDel" title="Xóa dòng đang chọn (Delete)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg>Delete</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Clipboard</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-col-wrap">
+          <div class="rib-mini-row">
+            <button class="rb-sm" id="aTxt" title="Mở hộp thoại Font đầy đủ cho dòng đang chọn" style="min-width:72px">Font…</button>
+            <select id="rfSize" class="rib-sel" title="Cỡ chữ dòng chọn" style="width:52px"><option value="">13</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option></select>
+          </div>
+          <div class="rib-mini-row">
+            <button class="rb-ico" id="rfBold" title="Đậm (Bold)"><b>B</b></button>
+            <button class="rb-ico" id="rfItal" title="Nghiêng (Italic)"><i>I</i></button>
+            <button class="rb-ico" id="rfUnd" title="Gạch chân (Underline)"><u>U</u></button>
+            <label class="rb-colpick" title="Màu nền dòng (Background Color)"><span>🎨</span><input type="color" id="rfBg" value="#FEF3C7"></label>
+            <label class="rb-colpick" title="Màu chữ dòng (Font Color)"><span style="color:#DC2626;font-weight:800">A</span><input type="color" id="rfClr" value="#DC2626"></label>
+            <button class="rb-ico" id="rfReset" title="Xóa định dạng dòng">↺</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Font</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <div class="rib-col-wrap">
+            <div class="rib-mini-row msp-pct-rib" id="mspPctSeg" title="Đặt nhanh % hoàn thành">
+              <button class="rb-pct" data-qpct="0"><i></i><span>0%</span></button>
+              <button class="rb-pct" data-qpct="25"><i style="--p:25%"></i><span>25%</span></button>
+              <button class="rb-pct" data-qpct="50"><i style="--p:50%"></i><span>50%</span></button>
+              <button class="rb-pct" data-qpct="75"><i style="--p:75%"></i><span>75%</span></button>
+              <button class="rb-pct" data-qpct="100"><i style="--p:100%"></i><span>100%</span></button>
+            </div>
+            <div class="rib-mini-row">
+              <button class="rb-ico" id="aOut" title="Thụt ra (Outdent — Shift+Tab)"><svg viewBox="0 0 16 16" fill="none" stroke="#217346" stroke-width="1.7"><path d="M6 5 3 8l3 3M3 8h10"/></svg></button>
+              <button class="rb-ico" id="aIn" title="Thụt vào (Indent — Alt+Tab)"><svg viewBox="0 0 16 16" fill="none" stroke="#217346" stroke-width="1.7"><path d="m10 5 3 3-3 3M3 8h10"/></svg></button>
+              <button class="rb-ico" id="aUp" title="Chuyển lên"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
+              <button class="rb-ico" id="aDown" title="Chuyển xuống"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button>
+              <button class="rb-ico" data-ract="split" title="Tách công việc (Split Task)"><svg viewBox="0 0 16 16" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M2 8h3.5M10.5 8H14M6.5 5v6M9.5 5v6"/></svg></button>
+              <button class="rb-ico" id="aLink" title="Liên kết các việc đang chọn (Link — Ctrl+F2)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg></button>
+              <button class="rb-ico" id="aUnlink" title="Bỏ liên kết (Unlink — Ctrl+Shift+F2)"><svg viewBox="0 0 16 16" fill="none" stroke="#DC2626" stroke-width="1.5"><path d="M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1M3 3l10 10"/></svg></button>
+            </div>
+          </div>
+          <div class="rib-stack">
+            <button class="rb-sm" data-qpct="track" id="rbMarkTrack" title="Mark on Track — Đánh dấu đúng tiến độ tính đến ngày BC"><svg viewBox="0 0 16 16" fill="none" stroke="#2563EB" stroke-width="1.6"><path d="M2 5h8v6H2zM11 3v10M13 6l1.5 2L13 10"/></svg>Mark on Track</button>
+            <button class="rb-sm" id="aInact" title="Inactivate — Bật/tắt vô hiệu hóa công việc đang chọn"><svg viewBox="0 0 16 16" fill="none" stroke="#64748B" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 4.2l7.6 7.6"/></svg>Inactivate</button>
+            <button class="rb-sm" data-do="updAct" title="Cập nhật % / sản lượng thực tế"><svg viewBox="0 0 16 16" fill="none" stroke="#059669" stroke-width="1.5"><path d="M13 6A5 5 0 0 0 3.5 4.5M3 10a5 5 0 0 0 9.5 1.5"/><path d="M13.5 2.5V6H10"/></svg>Cập nhật TT</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Schedule</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="aMan" title="Manually Schedule — Đặt lịch thủ công (giữ cố định ngày)"><svg viewBox="0 0 24 24" fill="none" stroke="#0EA5E9" stroke-width="1.8"><path d="M14.5 3.5 20.5 9.5 17.5 10.5 13.5 14.5 14 19 12.5 20.5 3.5 11.5 5 10 9.5 10.5 13.5 6.5z" fill="#E0F2FE"/><path d="M8.5 15.5 3.5 20.5"/></svg><span>Manually<br>Schedule</span></button>
+          <button class="rb-big" id="aAuto" title="Auto Schedule — Lên lịch tự động theo CPM"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><rect x="3" y="8" width="12" height="7" rx="1.5" fill="#DBEAFE"/><path d="M15.5 11.5h5.5M18.5 8.5l3 3-3 3"/></svg><span>Auto<br>Schedule</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" id="aInspect" title="Task Inspector — Phân tích nguyên nhân ngày bắt đầu/kết thúc"><svg viewBox="0 0 16 16" fill="none" stroke="#D97706" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3M7 5v4M5 7h4"/></svg>Inspect</button>
+            <button class="rb-sm" data-do="mspMoveProj" title="Move Project — Dời lịch toàn dự án"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 8h11M10 4.5 13.5 8 10 11.5"/></svg>Move</button>
+            <select id="nmSel" class="rib-sel" title="Chế độ lên lịch mặc định cho việc mới chèn"><option value="auto">Mới: Auto</option><option value="manual">Mới: Manual</option></select>
+          </div>
+        </div>
+        <div class="rib-lbl">Tasks</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <div class="dd">
+            <button class="rb-big" data-dd="m-ins" aria-haspopup="true" title="Chèn công việc mới (Insert)"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="2"><path d="M12 5v14M5 12h14"/><rect x="3" y="15" width="18" height="4" rx="1" fill="#DCFCE7" stroke="#217346" stroke-width="1.3"/></svg><span>Task ▾</span></button>
+            <div class="menu left" id="m-ins" hidden>
+              <button data-do="insAbove" title="Việc phía trên — Phím Insert"><span class="mi c-n">↑</span><b>Việc phía trên</b></button>
+              <button data-do="insBelow" title="Việc phía dưới — Tự liên kết FS · Shift+Insert"><span class="mi c-n">↓</span><b>Việc phía dưới</b></button>
+              <button data-do="insChild" title="Việc con — Biến dòng chọn thành hạng mục"><span class="mi c-n">↳</span><b>Việc con</b></button>
+              <button data-do="insMs" title="Mốc — Thời lượng 0 ngày"><span class="mi c-a">◆</span><b>Mốc (Milestone)</b></button>
+              <button data-do="insSum" title="Hạng mục tổng hợp"><span class="mi c-n">▤</span><b>Hạng mục tổng hợp</b></button>
+              <hr>
+              <button data-do="insMany" title="Chèn nhiều dòng cùng lúc"><span class="mi c-n">☰</span><b>Nhiều dòng…</b></button>
+              <button data-do="insRec" title="Công việc lặp định kỳ"><span class="mi c-b">↻</span><b>Việc lặp định kỳ…</b></button>
+              <button data-do="insDup" title="Nhân bản việc / hạng mục"><span class="mi c-n">⧉</span><b>Nhân bản</b></button>
+            </div>
+          </div>
+          <div class="rib-stack">
+            <button class="rb-sm" data-do="insSum" title="Chèn Hạng mục tổng hợp (Summary)"><svg viewBox="0 0 16 16" fill="none" stroke="#1E293B" stroke-width="1.5"><path d="M2 4h12v3M2 4v3M5 9h8M5 12h8"/></svg>Summary</button>
+            <button class="rb-sm" data-do="insMs" title="Chèn Mốc tiến độ 0 ngày (Milestone)"><svg viewBox="0 0 16 16" fill="#D97706"><path d="M8 2.5 13.5 8 8 13.5 2.5 8z"/></svg>Milestone</button>
+            <button class="rb-sm" data-do="insRec" title="Chèn Việc lặp định kỳ (Recurring)"><svg viewBox="0 0 16 16" fill="none" stroke="#2563EB" stroke-width="1.4"><path d="M13 6A5 5 0 0 0 3.5 4.5M3 10a5 5 0 0 0 9.5 1.5"/></svg>Recurring</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Insert</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="aInfo" title="Task Information — Thông tin chi tiết công việc (Shift+F2)"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2" fill="#EFF6FF"/><path d="M3 9h18M8 13h8M8 16.5h5"/></svg><span>Information</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-ract="notes" title="Mở nhanh Ghi chú công việc"><svg viewBox="0 0 16 16" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4"><path d="M3 2h7l3 3v9H3z"/></svg>Notes</button>
+            <button class="rb-sm" data-ract="addTl" title="Thêm việc đang chọn vào dải Timeline"><svg viewBox="0 0 16 16" fill="none" stroke="#217346" stroke-width="1.5"><path d="M2 8h12M8 4v8"/></svg>Add Timeline</button>
+            <button class="rb-sm" data-ract="gate" title="Mở Cổng sẵn sàng (Shop / Mẫu / PO / SX)"><svg viewBox="0 0 16 16" fill="none" stroke="#0F766E" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 8l2 2 4-4"/></svg>Readiness</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Properties</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="aScroll" title="Scroll to Task — Cuộn Gantt tới công việc đang chọn"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.7"><rect x="4" y="8" width="10" height="5" rx="1" fill="#BFDBFE"/><path d="m14 11 6 5-3 .5 1.5 3-1.8.8-1.5-3-2.2 1.8z" fill="#1E293B" stroke="none"/></svg><span>Scroll<br>to Task</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" id="aFitAll" title="Entire Project — Thu gọn toàn dự án vừa màn hình"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg>Entire Proj</button>
+            <button class="rb-sm" data-ract="undo" title="Hoàn tác (Ctrl+Z)">↶ Undo</button>
+            <button class="rb-sm" data-ract="redo" title="Làm lại (Ctrl+Y)">↷ Redo</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Editing</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 2: RESOURCE ==================== -->
+    <div class="rib-body" data-rpane="resource" hidden>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-rgo="resview" title="Mở Bảng tài nguyên (Resource Sheet &amp; Usage)"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.7"><circle cx="9" cy="8" r="3.5" fill="#DCFCE7"/><path d="M3 19c.7-3.8 3-5.5 6-5.5s5.3 1.7 6 5.5"/><path d="M16 7h5M16 11h5M16 15h4"/></svg><span>Resource<br>Sheet</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-do="lbProp" title="Đề xuất nhân lực theo khối lượng &amp; lao động địa phương">👷 Đề xuất nhân lực</button>
+            <button class="rb-sm" data-rgo="budget" title="Ngân sách theo tài nguyên &amp; EVM">💰 Ngân sách tài nguyên</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Assignments</div>
+      </div>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-do="mspLevel" title="Level All — Cân bằng nguồn lực tự động"><svg viewBox="0 0 24 24" fill="none" stroke="#E11D48" stroke-width="1.8"><path d="M3 19h18M6 19v-8M11 19V6M16 19v-9M3 10h18" stroke-dasharray="2 1.5"/></svg><span>Level All<br>Resources</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-ract="clearLvl" title="Clear Leveling — Xóa toàn bộ độ dời cân bằng">↺ Clear Leveling</button>
+            <button class="rb-sm" data-rgo="resview" title="Xem biểu đồ &amp; ma trận quá tải nguồn lực">📊 Resource Usage</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Level</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 3: REPORT ==================== -->
+    <div class="rib-body" data-rpane="report" hidden>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-rgo="dash" title="Dashboard tổng hợp dự án"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.7"><rect x="3" y="3" width="8" height="9" rx="1.5" fill="#DCFCE7"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5" fill="#DBEAFE"/></svg><span>Dashboard</span></button>
+          <button class="rb-big" data-do="mspStats" title="Project Statistics — Thống kê Current/Baseline/Variance"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M4 20h16M7 20v-7M12 20V8M17 20V4"/></svg><span>Project<br>Statistics</span></button>
+          <button class="rb-big" data-ract="reportDay" title="Báo cáo tiến độ ngày (Zalo / Email)"><svg viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="1.7"><path d="M6 3h9l4 4v14H6z" fill="#FEF3C7"/><path d="M9 12h7M9 16h5"/></svg><span>Báo cáo<br>ngày</span></button>
+        </div>
+        <div class="rib-lbl">View Reports</div>
+      </div>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <div class="rib-stack">
+            <button class="rb-sm" data-rgo="la3w">📅 Kế hoạch 3 tuần (Look-ahead)</button>
+            <button class="rb-sm" data-rgo="catch">📈 Tiến độ đuổi bù (Catch-up)</button>
+            <button class="rb-sm" data-rgo="port">🗂 Tổng hợp Đa dự án</button>
+          </div>
+          <div class="rib-stack">
+            <button class="rb-sm" data-rgo="erppro">📊 ERP &amp; Kiểm soát BOQ</button>
+            <button class="rb-sm" data-rgo="costpro">💵 Chi phí, P&amp;L &amp; Dòng tiền</button>
+            <button class="rb-sm" data-rgo="billpro">🧾 Thu tiền, Hóa đơn &amp; VO</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Construction Modules</div>
+      </div>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-do="expPdf" title="In / Xuất bản vẽ Gantt PDF A2/A3/A4"><svg viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="1.7"><path d="M6 9V3h12v6M6 18H4V9h16v9h-2"/><rect x="6" y="14" width="12" height="7" fill="#FEE2E2"/></svg><span>In / PDF<br>Gantt</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-do="expXlsx">📗 Xuất Excel + Gantt</button>
+            <button class="rb-sm" data-do="expMsp">📘 Xuất MS Project (.xml)</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Export</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 4: PROJECT ==================== -->
+    <div class="rib-body" data-rpane="project" hidden>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" data-rgo="cfg" title="Thông tin dự án, Lịch làm việc &amp; Ngày lễ"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2" fill="#DCFCE7"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span>Project<br>Calendar</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-ract="projInfo">📁 Quản lý dự án…</button>
+            <button class="rb-sm" data-do="mspStats">📊 Thống kê dự án</button>
+            <button class="rb-sm" data-ract="custCols">🧩 Cột tùy chỉnh</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Properties</div>
+      </div>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="aBase" title="Set Baseline — Lưu, cập nhật &amp; so sánh nhiều Baseline"><svg viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.7"><rect x="3" y="5" width="13" height="5" rx="1" fill="#DBEAFE"/><path d="M3 14h18" stroke-dasharray="3 2"/><rect x="3" y="17" width="11" height="3" rx="1" fill="#64748B" stroke="none"/></svg><span>Set<br>Baseline</span></button>
+          <button class="rb-big" data-do="mspUpdateProj" title="Update Project — Cập nhật % đến ngày trạng thái / Dời phần chưa xong"><svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="1.8"><path d="M4 12a8 8 0 1 1 2.4 5.7M4 18v-6h6"/><path d="M12 7v5l3 2"/></svg><span>Update<br>Project</span></button>
+          <button class="rb-big" data-do="mspMoveProj" title="Move Project — Dời ngày khởi công toàn dự án"><svg viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="1.8"><path d="M4 12h16M14 6l6 6-6 6M4 6v12"/></svg><span>Move<br>Project</span></button>
+        </div>
+        <div class="rib-lbl">Schedule</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 5: VIEW ==================== -->
+    <div class="rib-body" data-rpane="view" hidden>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="mspTrackBtn" aria-pressed="false" title="Tracking Gantt — Thanh đôi so sánh Baseline &amp; độ lệch"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.7"><rect x="3" y="5" width="14" height="4" rx="1" fill="#217346"/><rect x="3" y="10" width="12" height="2.5" rx="1" fill="#94A3B8" stroke="none"/><rect x="8" y="15" width="13" height="4" rx="1" fill="#E11D48" stroke="#E11D48"/></svg><span>Tracking<br>Gantt</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" data-rgo="network">🔀 Network Diagram</button>
+            <button class="rb-sm" data-rgo="resview">👥 Resource Sheet</button>
+            <button class="rb-sm" data-rgo="calview">📅 Calendar View</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Task Views</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-col-wrap">
+          <div class="rib-mini-row">
+            <span class="cfgrp"><button class="rb-sm" id="cfBtn" aria-pressed="false" aria-haspopup="true">🔽 <span class="cfn">Bộ lọc</span> <span class="n" id="cfN" hidden></span></button><button class="rb-ico" id="cfClr" hidden title="Bỏ lọc (F3)">✕</button></span>
+            <select id="mspHlSel" class="rib-sel" title="Highlight — Tô sáng không ẩn dòng"><option value="">Tô sáng: Không</option><option value="crit">Tô sáng: Đường găng</option><option value="late">Tô sáng: Chậm TĐ</option><option value="ms">Tô sáng: Mốc</option><option value="week">Tô sáng: Tuần này</option><option value="done">Tô sáng: Xong 100%</option><option value="dlmiss">Tô sáng: Trễ hạn chót</option></select>
+            <select id="mspTblSel" class="rib-sel" title="Tables — Chuyển bộ cột chuẩn MS Project"><option value="entry">Bảng: Nhập liệu</option><option value="schedule">Bảng: Lịch trình CPM</option><option value="tracking">Bảng: Theo dõi</option><option value="variance">Bảng: So sánh BL</option><option value="cost">Bảng: Chi phí</option><option value="work">Bảng: Công (Work)</option></select>
+          </div>
+          <div class="rib-mini-row">
+            <select id="mspGroupSel" class="rib-sel" title="Group By — Nhóm công việc"><option value="">Nhóm: Không</option><option value="crit">Nhóm: Đường găng</option><option value="status">Nhóm: Trạng thái</option><option value="res">Nhóm: Tài nguyên</option><option value="prio">Nhóm: Độ ưu tiên</option></select>
+            <select id="mspSortSel" class="rib-sel" title="Sort — Sắp xếp"><option value="">Sắp xếp: STT gốc</option><option value="start">SX: Bắt đầu sớm</option><option value="finish">SX: Kết thúc sớm</option><option value="dur">SX: Thời lượng giảm</option><option value="tf">SX: Dự trữ tăng</option><option value="prio">SX: Ưu tiên cao</option><option value="pct">SX: % hoàn thành</option></select>
+            <select id="olSel" class="rib-sel" title="Outline — Hiện đến cấp WBS"><option value="0" hidden>Tùy chỉnh</option><option value="99">Cấp: Mọi cấp</option><option value="1">Cấp 1</option><option value="2">Cấp 1–2</option><option value="3">Cấp 1–3</option><option value="4">Cấp 1–4</option></select>
+          </div>
+        </div>
+        <div class="rib-lbl">Data</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-col-wrap">
+          <div class="rib-mini-row">
+            <div class="seg" id="scaleSeg"><button data-s="day" title="Thang đo: Ngày">Ngày</button><button data-s="week" aria-pressed="true" title="Thang đo: Tuần">Tuần</button><button data-s="month" title="Thang đo: Tháng">Tháng</button></div>
+          </div>
+          <div class="rib-mini-row">
+            <div class="seg zseg"><button id="zOut" title="Thu nhỏ">−</button><button id="zLbl" title="Về 100%">100%</button><button id="zIn" title="Phóng to">+</button></div>
+            <button class="rb-sm" data-ract="fitAll" title="Thu gọn toàn bộ dự án vừa màn hình">⤢ Toàn DA</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Zoom</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-stack">
+          <label class="rib-chk"><input type="checkbox" id="vwTl"> Dải Timeline (Alt+T)</label>
+          <label class="rib-chk"><input type="checkbox" id="vwHs"> Biểu đồ nhân lực (Alt+N)</label>
+          <label class="rib-chk"><input type="checkbox" id="vwLeg"> Chú thích Gantt</label>
+        </div>
+        <div class="rib-lbl">Split View</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 6: GANTT CHART FORMAT ==================== -->
+    <div class="rib-body" data-rpane="format" hidden>
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="aFmt" title="Định dạng màu thanh Gantt, font &amp; đường găng"><svg viewBox="0 0 24 24" fill="none" stroke="#217346" stroke-width="1.7"><rect x="3" y="6" width="14" height="4" rx="1" fill="#0D9488"/><rect x="7" y="13" width="14" height="4" rx="1" fill="#E11D48" stroke="#E11D48"/></svg><span>Bar Styles<br>&amp; Colors</span></button>
+          <div class="rib-stack">
+            <button class="rb-sm" id="aBl" title="Nội dung hiển thị quanh thanh Gantt">🏷 Nhãn quanh thanh…</button>
+            <button class="rb-sm" id="aCols" title="Chọn &amp; sắp xếp cột hiển thị">▥ Chọn cột hiển thị…</button>
+            <button class="rb-sm" data-do="mspSumRow" title="Bật/tắt Dòng Tổng dự án (Row 0)">▤ Dòng Tổng dự án (R0)</button>
+          </div>
+        </div>
+        <div class="rib-lbl">Bar Styles &amp; Columns</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-col-wrap">
+          <div class="rib-mini-row">
+            <label class="rib-chk"><input type="checkbox" data-gt="crit"> Việc găng (Critical)</label>
+            <label class="rib-chk"><input type="checkbox" data-gt="float"> Dự trữ (Slack)</label>
+          </div>
+          <div class="rib-mini-row">
+            <label class="rib-chk"><input type="checkbox" data-gt="late"> Việc trễ (Late)</label>
+            <label class="rib-chk"><input type="checkbox" data-gt="lateBar"> Lịch muộn (LS–LF)</label>
+          </div>
+        </div>
+        <div class="rib-lbl">Show / Hide</div>
+      </div>
+
+      <div class="rib-grp">
+        <div class="rib-row">
+          <button class="rb-big" id="mspProgLineBtn" aria-pressed="false" title="Progress Lines — Đường tiến độ gãy khúc tại ngày BC"><svg viewBox="0 0 24 24" fill="none" stroke="#E11D48" stroke-width="2"><path d="M12 3v4l-5 4 5 4 4 3-4 3"/></svg><span>Progress<br>Lines</span></button>
+          <button class="rb-big" id="mspPathBtn" aria-pressed="false" title="Task Path — Tô sáng Driving Predecessors &amp; Driven Successors"><svg viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="1.8"><rect x="2" y="5" width="7" height="4" rx="1" fill="#FEF3C7"/><rect x="15" y="15" width="7" height="4" rx="1" fill="#EDE9FE" stroke="#7C3AED"/><path d="M9 7h4v10h2"/></svg><span>Task<br>Path</span></button>
+        </div>
+        <div class="rib-lbl">Analysis</div>
+      </div>
+    </div>
+    <!-- Hidden legacy compatibility anchor for vwBtn -->
+    <span hidden><button id="vwBtn"></button><div id="vwMenu" hidden></div></span>
+  </section>
+  <section class="mlist" id="mList" hidden aria-label="Danh sách công việc">
+    <div class="mlhead"><span id="mlMeta"></span><div class="seg mlseg"><button data-mv="list" aria-pressed="true">Danh sách</button><button data-mv="gantt" aria-pressed="false">Gantt</button></div></div>
+    <div id="mlBody"></div>
+  </section>
+  <section class="tlband" id="tlBand" aria-label="Timeline">
+    <div class="tlcol"><small>Bắt đầu</small><b id="tlStart" class="mono">—</b></div>
+    <div class="tlarea" id="tlArea"><svg id="tlSvg"></svg></div>
+    <div class="tlcol r"><small>Kết thúc</small><b id="tlEnd" class="mono">—</b></div>
+    <div class="tltools"><button class="ibtn2 ico" id="tlAdd" title="Thêm việc đang chọn vào timeline" aria-label="Thêm việc đang chọn vào timeline"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="ibtn2" id="tlColor" title="Đổi màu các mục trên timeline" aria-label="Màu timeline"><i class="tlsw"></i></button><button class="ibtn2 ico" id="tlCfg" title="Điều chỉnh timeline: khoảng thời gian, nhãn, mốc" aria-label="Điều chỉnh timeline"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg></button></div>
+    <div class="tlrz" id="tlRz" title="Kéo để đổi chiều cao timeline"></div>
+  </section>
+  <div class="split">
+    <section class="pane">
+      <div class="phead slim">
+        <h2>Bảng công việc WBS</h2><span class="meta" id="wbsMeta"></span><span class="selinfo" id="selInfo"></span><span class="grow" style="flex:1"></span>
+        <div class="seg split-pres" title="Tỷ lệ khung Bảng WBS / Biểu đồ Gantt"><button data-sp-pre="0.72">WBS</button><button data-sp-pre="0.54">50/50</button><button data-sp-pre="0.34">Gantt</button></div>
+      </div>
+      <div class="scroll" id="tWrap">
+        <table class="wbs" id="wbsTable">
+          <colgroup id="tCols"></colgroup>
+          <thead><tr id="tHead"></tr></thead>
+          <tbody id="tBody"></tbody>
+        </table>
+      </div>
+    </section>
+    <div class="splitter" id="splitBar" role="separator" aria-orientation="vertical" aria-label="Co giãn bảng WBS và biểu đồ Gantt" tabindex="0" title="Kéo để co giãn · Nhấp đúp: về mặc định · Phím ← →"><span class="sgrip"></span><div class="sbtns"><button data-sp="1" title="Chỉ hiện bảng WBS (mở rộng hết)" aria-label="Mở rộng bảng WBS">▶</button><button data-sp="0.56" title="Cân đối như mặc định" aria-label="Cân đối">◆</button><button data-sp="0" title="Chỉ hiện biểu đồ Gantt (mở rộng hết)" aria-label="Mở rộng biểu đồ Gantt">◀</button></div></div>
+    <section class="pane">
+      <div class="phead slim">
+        <h2>Biểu đồ Gantt</h2><span class="meta" id="ganttMeta"></span><span style="flex:1"></span>
+      </div>
+      <div class="scroll gwrap" id="gWrap"><svg class="gh" id="gHead"></svg><svg id="gBody"></svg></div>
+      <div class="legend" id="gLegend">
+        <span><i style="background:var(--b-crit)"></i>Việc găng</span>
+        <span><i style="background:var(--b-norm)"></i>Việc thường (có dự trữ)</span><span><i style="background:transparent;border:1.5px dashed var(--b-norm);box-sizing:border-box"></i>Việc thủ công</span>
+        <span><i style="background:var(--b-sum);height:5px"></i>Hạng mục tổng hợp</span>
+        <span><i style="background:var(--b-ms);transform:rotate(45deg);width:8px"></i>Mốc</span>
+        <span><i style="background:var(--b-base);height:3px"></i>Baseline</span><span><i style="background:var(--b-float);height:3px"></i>Dự trữ</span><span><i style="background:var(--b-ff);height:3px"></i>Dự trữ tự do</span><span><i style="background:var(--b-crit);height:3px;opacity:.85"></i>Dự trữ âm</span><span><i style="background:var(--b-late)"></i>Việc trễ</span><span><i style="border:1.5px solid var(--b-ls);height:4px;box-sizing:border-box"></i>Lịch muộn</span><span><i style="background:var(--b-dl);clip-path:polygon(0 0,100% 0,50% 100%);width:10px"></i>Hạn chót</span>
+        <span><i style="background:var(--holiday)"></i>Ngày lễ</span>
+        <span><i style="background:var(--nonwork);border:1px solid var(--line)"></i>Ngày nghỉ</span>
+      </div>
+    </section>
+  </div>
+  <div class="hist" id="histBand">
+    <div class="hleft">
+      <div class="hrow"><select id="resSel" aria-label="Chọn nguồn lực" title="Nhu cầu tính theo ngày làm việc, cộng dồn từ cột Nguồn lực. Thang Tuần/Tháng hiển thị đỉnh của kỳ."></select><button class="ibtn2 ico" data-do="lbProp" title="Đề xuất nhân lực: số thợ theo khối lượng và nguồn lao động địa phương" aria-label="Đề xuất nhân lực"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2.3"/><path d="M1.8 13.5c.4-2.6 2.1-4 4.2-4s3.8 1.4 4.2 4"/><path d="M12.5 2.8v4.4M10.3 5h4.4"/></svg></button></div>
+      <div class="hstats"><div><small>Giới hạn/ngày</small><b id="hLim">—</b></div><div><small>Đỉnh nhu cầu</small><b id="hPeak">—</b></div><div><small>Ngày vượt</small><b id="hOver">—</b></div></div>
+    </div>
+    <div class="hright" id="hWrap"><svg id="hSvg"></svg></div>
+  </div>
+</main>
+
+<main class="view page" id="v-track" hidden></main>
+<main class="view page" id="v-cfg" hidden></main>
+<main class="view page" id="v-dash" hidden></main>
+<main class="view page" id="v-port" hidden></main>
+<main class="view page" id="v-la3w" hidden></main>
+<main class="view page" id="v-catch" hidden></main>
+<main class="view page" id="v-proc" hidden></main>
+<main class="view page" id="v-buy" hidden></main>
+<main class="view page" id="v-ntp" hidden></main>
+<main class="view page" id="v-supply" hidden></main>
+<main class="view page" id="v-cost" hidden></main>
+<main class="view page" id="v-budget" hidden></main>
+<main class="view page" id="v-bill" hidden></main>
+<main class="view page" id="v-sync" hidden></main>
+<main class="view page" id="v-ppr" hidden></main>
+<main class="view page pro-view" id="v-network" hidden></main>
+<main class="view page pro-view" id="v-resview" hidden></main>
+<main class="view page pro-view" id="v-calview" hidden></main>
+<main class="view page pro-view" id="v-erppro" hidden></main>
+<main class="view page pro-view" id="v-costpro" hidden></main>
+<main class="view page pro-view" id="v-billpro" hidden></main>
+<main class="view page pro-view" id="v-procpro" hidden></main>
+<main class="view page pro-view" id="v-subpro" hidden></main>
+
+<input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.xml,.json" hidden>
+
+  </div>
+</div>
+  <script src="/cpm/js/base-app.js"></script>
+  <script src="/cpm/js/server-sync.js"></script>
+  <script src="/cpm/js/msproject-pro.js"></script>
+  <script src="/cpm/js/msp-ribbon.js"></script>
+  <script src="/cpm/js/print-pro.js"></script>
+  <script src="/cpm/js/erp-boq.js"></script>
+  <script src="/cpm/js/cost-cashflow.js"></script>
+  <script src="/cpm/js/billing-pro.js"></script>
+  <script src="/cpm/js/procurement-pro.js"></script>
+  <script src="/cpm/js/submittals-pro.js"></script>
+</body>
+</html>

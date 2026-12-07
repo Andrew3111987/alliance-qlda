@@ -1,12 +1,20 @@
-// Cầu nối đồng bộ 2 chiều & Đối chiếu Kế hoạch (Tiến độ CPM Pro :3456) ↔ Thực tế (Quản lý Dự án Alliance)
+// Cầu nối đồng bộ 2 chiều & Đối chiếu Kế hoạch (Tiến độ CPM Pro tích hợp /cpm hoặc LAN) ↔ Thực tế (Quản lý Dự án Alliance)
 const fs = require('fs');
-const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { q, tx } = require('./db');
+const cpmStore = require('./cpmStore');
+const cloudSync = require('./cloudSync');
 const A = require('./analysis');
 
-const DEFAULT_CPM_URL = process.env.CPM_URL || 'http://localhost:3456';
+const DEFAULT_CPM_URL = process.env.CPM_URL || '/cpm';
 const DEFAULT_CPM_DB = process.env.CPM_DB_PATH || '/Users/maithao/tiendothicong cpm/data/cpm.db';
+
+function isInternalCpm(cpmUrl) {
+  const s = String(cpmUrl || '').trim().toLowerCase();
+  if (!s || s === 'internal' || s === '/cpm' || s === '/cpm/') return true;
+  if (process.env.VERCEL && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(s)) return true;
+  return false;
+}
 
 const norm = (s) =>
   String(s || '')
@@ -73,6 +81,25 @@ async function fetchJson(url, opts = {}, timeoutMs = 4500) {
 }
 
 async function listRemoteCpmProjects(cpmUrl = DEFAULT_CPM_URL) {
+  if (isInternalCpm(cpmUrl)) {
+    const list = cpmStore.listProjects();
+    return {
+      source: 'builtin',
+      online: true,
+      url: '/cpm',
+      projects: list.map((p) => ({
+        id: p.id,
+        code: p.code || p.data?.info?.code || '',
+        name: p.name || p.data?.name || '',
+        status: p.status || 'active',
+        taskCount: p.taskCount || (p.data?.tasks || []).length,
+        revision: p.revision || 1,
+        updated_at: p.updated_at || 0,
+        contractEnd: p.data?.info?.contractEnd || '',
+        contractValue: parseMoney(p.data?.info?.value || 0),
+      })),
+    };
+  }
   const base = String(cpmUrl || DEFAULT_CPM_URL).replace(/\/+$/, '');
   try {
     const [health, res] = await Promise.all([
@@ -97,7 +124,6 @@ async function listRemoteCpmProjects(cpmUrl = DEFAULT_CPM_URL) {
       })),
     };
   } catch (httpErr) {
-    // Fallback: đọc trực tiếp file SQLite cpm.db trên máy (chế độ chỉ đọc)
     if (fs.existsSync(DEFAULT_CPM_DB)) {
       const db = new DatabaseSync(DEFAULT_CPM_DB, { readOnly: true });
       try {
@@ -106,7 +132,7 @@ async function listRemoteCpmProjects(cpmUrl = DEFAULT_CPM_URL) {
           source: 'sqlite',
           online: false,
           url: base,
-          note: `Không kết nối được ${base} (${httpErr.message}) — đang đọc trực tiếp từ cpm.db trên máy`,
+          note: `Không kết nối được ${base} (${httpErr.message}) — đang đọc trực tiếp từ cpm.db`,
           projects: rows.map((r) => {
             let d = {};
             try { d = JSON.parse(r.data_json); } catch {}
@@ -131,13 +157,18 @@ async function listRemoteCpmProjects(cpmUrl = DEFAULT_CPM_URL) {
       source: 'offline',
       online: false,
       url: base,
-      error: `Không kết nối được máy chủ Tiến độ CPM tại ${base}. Bạn có thể tải lên file sao lưu JSON (.json) xuất từ CPM Pro.`,
+      error: `Không kết nối được máy chủ Tiến độ CPM tại ${base}. Chọn nguồn "/cpm" (tích hợp sẵn) hoặc tải lên file sao lưu JSON (.json).`,
       projects: [],
     };
   }
 }
 
 async function fetchCpmProjectFull(cpmProjectId, cpmUrl = DEFAULT_CPM_URL) {
+  if (isInternalCpm(cpmUrl)) {
+    const p = cpmStore.getProject(cpmProjectId);
+    if (!p) throw new Error('Không tìm thấy dự án trong Tiến độ CPM tích hợp (/cpm)');
+    return { source: 'builtin', projData: p.data || p, revision: p.revision || 1, bundle: cpmStore.getProjectBundle(cpmProjectId) };
+  }
   const base = String(cpmUrl || DEFAULT_CPM_URL).replace(/\/+$/, '');
   try {
     const [proj, bundle] = await Promise.all([
@@ -928,15 +959,16 @@ function reconcilePlanVsActual(projectId) {
 async function pushActualsToCpm(projectId, user, opts = {}) {
   const link = getLink(projectId);
   if (!link || !link.cpm_project_id) throw new Error('Dự án chưa liên kết với Tiến độ CPM Pro');
-  const cpmUrl = String(opts.cpmUrl || link.cpm_url || DEFAULT_CPM_URL).replace(/\/+$/, '');
+  const cpmUrl = String(opts.cpmUrl || link.cpm_url || DEFAULT_CPM_URL).replace(/\/+$/, '') || '/cpm';
+  const builtin = isInternalCpm(cpmUrl);
   const autoAdjust = opts.autoAdjust !== false;
   const today = A.today();
   const todayN = dateToEpochDay(today);
 
-  // 1. Lấy bản mới nhất từ CPM Pro HTTP (:3456)
+  // 1. Lấy bản mới nhất từ CPM Pro (tích hợp sẵn /cpm hoặc HTTP)
   const remote = await fetchCpmProjectFull(link.cpm_project_id, cpmUrl);
-  if (remote.source !== 'http') {
-    throw new Error(`Máy chủ Tiến độ CPM Pro tại ${cpmUrl} chưa bật — hãy bật phần mềm Tiến độ CPM (${cpmUrl}) để đẩy tiến độ thực tế và tự động điều chỉnh kế hoạch!`);
+  if (remote.source !== 'http' && remote.source !== 'builtin') {
+    throw new Error(`Máy chủ Tiến độ CPM Pro tại ${cpmUrl} chưa bật — hãy chọn nguồn "/cpm" (tích hợp sẵn) hoặc bật máy chủ CPM!`);
   }
   const projData = remote.projData;
   const bundle = remote.bundle || {};
@@ -1025,11 +1057,15 @@ async function pushActualsToCpm(projectId, user, opts = {}) {
   }
 
   projData.reportDate = today;
-  // Ghi đè project vào CPM Pro (:3456)
-  await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}`, {
-    method: 'PUT',
-    body: JSON.stringify({ data: projData }),
-  });
+  // Ghi đè project vào CPM Pro (tích hợp sẵn hoặc HTTP)
+  if (builtin) {
+    cpmStore.upsertProject(projData, user?.full_name || 'Alliance QLDA');
+  } else {
+    await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ data: projData }),
+    });
+  }
 
   // 4. Tự động điều chỉnh Kế hoạch Mua hàng (procurement_orders) & cập nhật KL giao thực tế
   const matByCode = new Map();
@@ -1070,10 +1106,14 @@ async function pushActualsToCpm(projectId, user, opts = {}) {
     if (dirty) procUpdates.push(copy);
   }
   if (procUpdates.length) {
-    await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/procurement/bulk`, {
-      method: 'POST',
-      body: JSON.stringify({ items: procUpdates }),
-    });
+    if (builtin) {
+      cpmStore.bulkUpsertRecords('procurement_orders', link.cpm_project_id, procUpdates, user?.full_name || 'Alliance QLDA');
+    } else {
+      await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/procurement/bulk`, {
+        method: 'POST',
+        body: JSON.stringify({ items: procUpdates }),
+      });
+    }
   }
 
   // 5. Tự động điều chỉnh Kế hoạch Shop drawing / Mẫu (submittals) & cập nhật kết quả duyệt A/B/C
@@ -1115,10 +1155,14 @@ async function pushActualsToCpm(projectId, user, opts = {}) {
     if (dirty) subUpdates.push(copy);
   }
   if (subUpdates.length) {
-    await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/submittals/bulk`, {
-      method: 'POST',
-      body: JSON.stringify({ items: subUpdates }),
-    });
+    if (builtin) {
+      cpmStore.bulkUpsertRecords('submittals', link.cpm_project_id, subUpdates, user?.full_name || 'Alliance QLDA');
+    } else {
+      await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/submittals/bulk`, {
+        method: 'POST',
+        body: JSON.stringify({ items: subUpdates }),
+      });
+    }
   }
 
   // 6. Tự động điều chỉnh Kế hoạch Thu tiền theo mốc (billing_items) nếu công tác mốc bị trượt
@@ -1134,11 +1178,19 @@ async function pushActualsToCpm(projectId, user, opts = {}) {
       }
     }
     if (billUpdates.length) {
-      await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/billing/bulk`, {
-        method: 'POST',
-        body: JSON.stringify({ items: billUpdates }),
-      });
+      if (builtin) {
+        cpmStore.bulkUpsertRecords('billing_items', link.cpm_project_id, billUpdates, user?.full_name || 'Alliance QLDA');
+      } else {
+        await fetchJson(`${cpmUrl}/api/projects/${encodeURIComponent(link.cpm_project_id)}/billing/bulk`, {
+          method: 'POST',
+          body: JSON.stringify({ items: billUpdates }),
+        });
+      }
     }
+  }
+
+  if (builtin && cloudSync.enabled) {
+    await cloudSync.pushDb(cpmStore.DB_PATH, cpmStore.checkpoint, 'db:cpm.db');
   }
 
   // 7. Lưu lại snapshot mới sau khi CPM Pro đã cập nhật
@@ -1179,7 +1231,25 @@ async function issueProjectOpenUrl(projectId, user) {
     err.status = 404;
     throw err;
   }
-  const base = String(link.cpm_url || DEFAULT_CPM_URL).replace(/\/+$/, '');
+  const rawUrl = String(link.cpm_url || DEFAULT_CPM_URL).trim();
+  if (isInternalCpm(rawUrl)) {
+    const issued = cpmStore.createScopeToken(link.cpm_project_id, {
+      label: user?.full_name || 'Thành viên dự án',
+      readonly: user?.role === 'viewer',
+    });
+    if (cloudSync.enabled) {
+      await cloudSync.pushDb(cpmStore.DB_PATH, cpmStore.checkpoint, 'db:cpm.db');
+    }
+    return {
+      url: `/cpm/?scope=${encodeURIComponent(issued.token)}`,
+      locked: true,
+      readonly: Boolean(issued.readonly),
+      cpm_project_id: issued.project_id,
+      cpm_project_code: issued.code || link.cpm_project_code || '',
+      cpm_project_name: issued.name || link.cpm_project_name || '',
+    };
+  }
+  const base = rawUrl.replace(/\/+$/, '');
   const issued = await fetchJson(`${base}/api/scope-tokens`, {
     method: 'POST',
     body: JSON.stringify({
@@ -1199,13 +1269,32 @@ async function issueProjectOpenUrl(projectId, user) {
 }
 
 async function getAdminOpenUrl(cpmUrl = DEFAULT_CPM_URL) {
+  if (isInternalCpm(cpmUrl)) {
+    const key = cpmStore.getOrCreateAdminKey();
+    if (cloudSync.enabled) {
+      await cloudSync.pushDb(cpmStore.DB_PATH, cpmStore.checkpoint, 'db:cpm.db');
+    }
+    return { url: `/cpm/?admin_key=${encodeURIComponent(key)}` };
+  }
   const base = String(cpmUrl || DEFAULT_CPM_URL).replace(/\/+$/, '');
   const r = await fetchJson(`${base}/api/admin-key`);
   return { url: `${base}/?admin_key=${encodeURIComponent(r.adminKey)}` };
 }
 
+function importBackupIntoBuiltin(projData, bundle = {}, userName = 'Alliance QLDA') {
+  if (!projData || !projData.id) return;
+  cpmStore.upsertProject(projData, userName);
+  if (Array.isArray(bundle.costs) && bundle.costs.length) cpmStore.bulkUpsertRecords('cost_entries', projData.id, bundle.costs, userName);
+  if (Array.isArray(bundle.billing) && bundle.billing.length) cpmStore.bulkUpsertRecords('billing_items', projData.id, bundle.billing, userName);
+  if (Array.isArray(bundle.variations) && bundle.variations.length) cpmStore.bulkUpsertRecords('variations', projData.id, bundle.variations, userName);
+  if (Array.isArray(bundle.procurement) && bundle.procurement.length) cpmStore.bulkUpsertRecords('procurement_orders', projData.id, bundle.procurement, userName);
+  if (Array.isArray(bundle.submittals) && bundle.submittals.length) cpmStore.bulkUpsertRecords('submittals', projData.id, bundle.submittals, userName);
+  if (Array.isArray(bundle.erp_boq) && bundle.erp_boq.length) cpmStore.bulkUpsertRecords('erp_boq_items', projData.id, bundle.erp_boq, userName);
+}
+
 module.exports = {
   DEFAULT_CPM_URL,
+  isInternalCpm,
   listRemoteCpmProjects,
   fetchCpmProjectFull,
   buildPlanSnapshot,
@@ -1215,6 +1304,7 @@ module.exports = {
   listAllCpmBindings,
   issueProjectOpenUrl,
   getAdminOpenUrl,
+  importBackupIntoBuiltin,
   applyPlanToAlliance,
   reconcilePlanVsActual,
   pushActualsToCpm,
