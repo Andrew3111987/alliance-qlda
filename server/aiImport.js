@@ -714,6 +714,8 @@ function applyAiData(projectId, user, payload) {
       if (!s.title) continue;
       const code = String(s.code || '').trim();
       const kind = ['shopdrawing', 'sample', 'mockup', 'rfi'].includes(s.kind) ? s.kind : 'shopdrawing';
+      const resVal = String(s.result || '').trim().toUpperCase();
+      const stVal = (s.status === 'closed' || s.status === 'answered' || ['A', 'B', 'C'].includes(resVal)) ? 'answered' : 'open';
       const ex = code
         ? q.get('SELECT id FROM rfis WHERE project_id=? AND code=?', projectId, code)
         : q.get('SELECT id FROM rfis WHERE project_id=? AND kind=? AND lower(title)=lower(?)', projectId, kind, String(s.title).trim());
@@ -725,8 +727,8 @@ function applyAiData(projectId, user, payload) {
           s.area || '',
           isoDate(s.plan_date, null),
           isoDate(s.due, null),
-          s.status === 'closed' ? 'closed' : 'open',
-          s.result || '',
+          stVal,
+          resVal,
           s.descr || '',
           ex.id
         );
@@ -743,8 +745,8 @@ function applyAiData(projectId, user, payload) {
           s.boq || '',
           isoDate(s.plan_date, today),
           isoDate(s.due, today),
-          s.status === 'closed' ? 'closed' : 'open',
-          s.result || '',
+          stVal,
+          resVal,
           s.descr || '',
           user.id
         );

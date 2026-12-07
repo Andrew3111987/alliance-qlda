@@ -11,23 +11,99 @@ App.views.submittals = async (page, qs) => {
   const rows = all.filter((r) => kinds.includes(r.kind) && r.status !== 'superseded');
   const kind = qs.get('kind') || '';
   const t = todayVN();
-  const list = rows.filter((r) => !kind || r.kind === kind);
-  const cols = [
-    ['Chờ duyệt', list.filter((r) => r.status === 'open' && r.due >= t)],
-    ['Quá hạn phản hồi', list.filter((r) => r.status === 'open' && r.due < t)],
-    ['Phải trình lại (C)', list.filter((r) => r.status === 'answered' && r.result === 'C')],
-    ['Đã duyệt (A / B)', list.filter((r) => r.status === 'answered' && r.result !== 'C')],
-  ];
+  const baseList = rows.filter((r) => !kind || r.kind === kind);
+
+  const isDone = (r) => r.status === 'answered' || r.status === 'closed' || ['A', 'B', 'C'].includes(String(r.result || '').toUpperCase());
+  const resCode = (r) => String(r.result || '').trim().toUpperCase();
+  const cntA = baseList.filter((r) => isDone(r) && resCode(r) === 'A').length;
+  const cntB = baseList.filter((r) => isDone(r) && resCode(r) === 'B').length;
+  const cntC = baseList.filter((r) => isDone(r) && resCode(r) === 'C').length;
+  const cntOpen = baseList.filter((r) => !isDone(r)).length;
+
+  let resFilter = qs.get('res') || '';
+  let viewMode = localStorage.getItem('ct_sub_view') || 'kanban';
+  let searchQ = '';
+
   page.innerHTML = `<div class="ph"><div><h1>Shop drawing · Mẫu vật liệu · Phòng mẫu</h1><p>Hồ sơ phải được duyệt (A/B) trước khi đặt hàng xưởng và thi công đại trà. Kết quả C phải trình lại (R1, R2…).</p></div><div class="sp"></div>
     <div class="btns">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Nhập từ Excel</a>' : ''}${canAct() && App.me.party === 'contractor' ? '<button class="btn pri" id="nr">＋ Trình hồ sơ</button>' : ''}</div></div>
   <div class="tabs"><button data-k="" class="${!kind ? 'on' : ''}">Tất cả (${rows.length})</button>${kinds.map((k) => `<button data-k="${k}" class="${kind === k ? 'on' : ''}">${KIND[k]} (${rows.filter((r) => r.kind === k).length})</button>`).join('')}</div>
-  <div class="kanban">${cols.map(([h, items], i) => `<div class="col"><h3><span>${h}</span><span class="chip ${['a', 'r', 'r', 'g'][i]}">${items.length}</span></h3>
-    ${items.map((r) => `<div class="it" data-id="${r.id}"><div style="display:flex;gap:6px;align-items:center;justify-content:space-between"><b class="small">${esc(r.code)}</b>${resChip(r.result)}</div>
-      <div style="margin:4px 0;font-weight:500">${esc(r.title)}</div><div class="small muted">${KIND[r.kind]}${r.trade ? ' · ' + esc(r.trade) : ''}</div>
-      <div class="small" style="margin-top:4px;${r.status === 'open' && r.due < t ? 'color:var(--red);font-weight:600' : 'color:var(--ink3)'}">${r.status === 'open' ? 'Hạn duyệt ' + vnDate(r.due) : 'Trả lời ' + vnDate(r.answered_at)}</div></div>`).join('') || '<div class="small muted" style="padding:6px">—</div>'}</div>`).join('')}</div>`;
-  $$('.tabs button').forEach((b) => (b.onclick = () => App.go('submittals?kind=' + b.dataset.k)));
-  $$('.it').forEach((el) => (el.onclick = () => rfiModal(all.find((r) => r.id === +el.dataset.id), all)));
+  <div class="filters" style="align-items:center;margin-bottom:12px">
+    <div class="btns" style="gap:4px">
+      <button class="btn sm ${!resFilter ? 'pri' : ''}" data-rf="" type="button">Tất cả (${baseList.length})</button>
+      <button class="btn sm ${resFilter === 'A' ? 'pri' : ''}" data-rf="A" type="button">✔ Đã duyệt A (${cntA})</button>
+      <button class="btn sm ${resFilter === 'B' ? 'pri' : ''}" data-rf="B" type="button">✔ Đã duyệt B (${cntB})</button>
+      <button class="btn sm ${resFilter === 'C' ? 'pri' : ''}" data-rf="C" type="button">⚠ Trình lại C (${cntC})</button>
+      <button class="btn sm ${resFilter === 'OPEN' ? 'pri' : ''}" data-rf="OPEN" type="button">⏳ Chờ / Quá hạn (${cntOpen})</button>
+    </div>
+    <input class="inp" id="sub-q" placeholder="Tìm mã bản vẽ, tên hạng mục, bộ môn…" style="flex:1;min-width:160px">
+    <div class="btns" style="gap:4px">
+      <button class="btn sm ${viewMode === 'kanban' ? 'pri' : ''}" id="sv-kb" type="button">Kanban</button>
+      <button class="btn sm ${viewMode === 'table' ? 'pri' : ''}" id="sv-tb" type="button">Danh sách</button>
+    </div>
+  </div>
+  <div id="sub-body"></div>`;
+
+  const draw = () => {
+    const q = searchQ.toLowerCase();
+    const list = baseList.filter((r) => {
+      if (resFilter === 'A' && !(isDone(r) && resCode(r) === 'A')) return false;
+      if (resFilter === 'B' && !(isDone(r) && resCode(r) === 'B')) return false;
+      if (resFilter === 'C' && !(isDone(r) && resCode(r) === 'C')) return false;
+      if (resFilter === 'OPEN' && isDone(r)) return false;
+      if (q && !(r.code + ' ' + r.title + ' ' + (r.trade || '') + ' ' + (r.area || '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const host = $('#sub-body');
+    if (viewMode === 'table') {
+      host.innerHTML = `<div class="card" style="padding:0"><div class="tw"><table class="t">
+        <thead><tr><th>Mã hồ sơ</th><th>Hạng mục / Tên bản vẽ</th><th>Loại · Bộ môn</th><th>Khu vực</th><th>Hạn duyệt</th><th>Kết quả</th></tr></thead>
+        <tbody>${list.map((r) => `<tr class="click" data-id="${r.id}">
+          <td class="nowrap"><b>${esc(r.code)}</b></td>
+          <td><b>${esc(r.title)}</b>${r.descr ? `<div class="small muted">${esc(r.descr)}</div>` : ''}</td>
+          <td class="small">${KIND[r.kind]}${r.trade ? ' · ' + esc(r.trade) : ''}</td>
+          <td class="small">${esc(r.area || '—')}</td>
+          <td class="small nowrap" style="${!isDone(r) && r.due && r.due < t ? 'color:var(--red);font-weight:600' : ''}">${r.due ? vnDate(r.due) : '—'}</td>
+          <td class="nowrap">${resChip(r.result) || (isDone(r) ? '<span class="chip g">Đã duyệt</span>' : '<span class="chip a">Chờ duyệt</span>')}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="empty">Không có hồ sơ phù hợp</td></tr>'}</tbody>
+      </table></div></div>`;
+      $$('tr[data-id]', host).forEach((tr) => (tr.onclick = () => rfiModal(all.find((r) => r.id === +tr.dataset.id), all)));
+      return;
+    }
+
+    const approvedList = list
+      .filter((r) => isDone(r) && resCode(r) !== 'C')
+      .sort((a, b) => (resCode(a) === 'A' ? -1 : 1) - (resCode(b) === 'A' ? -1 : 1));
+    const cols = [
+      ['Chờ duyệt', list.filter((r) => !isDone(r) && (!r.due || r.due >= t))],
+      ['Quá hạn phản hồi', list.filter((r) => !isDone(r) && r.due && r.due < t)],
+      ['Phải trình lại (C)', list.filter((r) => isDone(r) && resCode(r) === 'C')],
+      ['Đã duyệt (A / B)', approvedList],
+    ];
+
+    host.innerHTML = `<div class="kanban">${cols.map(([h, items], i) => `<div class="col"><h3><span>${h}</span><span class="chip ${['a', 'r', 'r', 'g'][i]}">${items.length}</span></h3>
+      ${items.map((r) => `<div class="it" data-id="${r.id}"><div style="display:flex;gap:6px;align-items:center;justify-content:space-between"><b class="small">${esc(r.code)}</b>${resChip(r.result)}</div>
+        <div style="margin:4px 0;font-weight:500">${esc(r.title)}</div><div class="small muted">${KIND[r.kind]}${r.trade ? ' · ' + esc(r.trade) : ''}${r.area ? ' · ' + esc(r.area) : ''}</div>
+        <div class="small" style="margin-top:4px;${!isDone(r) && r.due && r.due < t ? 'color:var(--red);font-weight:600' : 'color:var(--ink3)'}">${!isDone(r) ? (r.due ? 'Hạn duyệt ' + vnDate(r.due) : 'Chờ phản hồi') : (r.answered_at ? 'Trả lời ' + vnDate(r.answered_at) : (r.due ? 'Ngày duyệt ' + vnDate(r.due) : 'Đã duyệt'))}</div></div>`).join('') || '<div class="small muted" style="padding:6px">—</div>'}</div>`).join('')}</div>`;
+    $$('.it', host).forEach((el) => (el.onclick = () => rfiModal(all.find((r) => r.id === +el.dataset.id), all)));
+  };
+
+  $$('.tabs button', page).forEach((b) => (b.onclick = () => App.go('submittals?kind=' + b.dataset.k)));
+  $$('[data-rf]', page).forEach((b) => (b.onclick = () => {
+    resFilter = b.dataset.rf;
+    $$('[data-rf]', page).forEach((x) => x.classList.toggle('pri', x === b));
+    if (resFilter === 'A' || resFilter === 'B') {
+      viewMode = 'table';
+      localStorage.setItem('ct_sub_view', 'table');
+      $('#sv-tb').classList.add('pri'); $('#sv-kb').classList.remove('pri');
+    }
+    draw();
+  }));
+  $('#sub-q').oninput = (e) => { searchQ = e.target.value; draw(); };
+  $('#sv-kb').onclick = () => { viewMode = 'kanban'; localStorage.setItem('ct_sub_view', 'kanban'); $('#sv-kb').classList.add('pri'); $('#sv-tb').classList.remove('pri'); draw(); };
+  $('#sv-tb').onclick = () => { viewMode = 'table'; localStorage.setItem('ct_sub_view', 'table'); $('#sv-tb').classList.add('pri'); $('#sv-kb').classList.remove('pri'); draw(); };
   if ($('#nr')) $('#nr').onclick = () => rfiNew(kind || 'shopdrawing');
+  draw();
   if (qs.get('open')) { const r = all.find((x) => x.id === +qs.get('open')); if (r) rfiModal(r, all); }
 };
 

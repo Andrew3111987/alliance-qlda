@@ -371,7 +371,7 @@ app.get('/api/p/:pid/dashboard', auth, wrap((req) => {
     .map((x) => ({ id: x.id, wbs: x.wbs, name: x.name, trade: x.trade, pct: x.pct, plan: x.plan_pct, finish: x.finish }));
   const mat = q.get("SELECT COUNT(*) n FROM materials WHERE project_id=? AND need_date < ? AND delivered < qty", P, t).n;
   const subs = q.all("SELECT kind, COUNT(*) n, SUM(due < ?) over FROM rfis WHERE project_id=? AND status='open' GROUP BY kind", t, P);
-  const subRes = q.get("SELECT SUM(result IN ('A','B')) ok, SUM(result='C') rej FROM rfis WHERE project_id=? AND kind IN ('shopdrawing','sample','mockup','submittal') AND status='answered'", P);
+  const subRes = q.get("SELECT SUM(result IN ('A','B')) ok, SUM(result='C') rej FROM rfis WHERE project_id=? AND kind IN ('shopdrawing','sample','mockup','submittal') AND (status IN ('answered','closed') OR result IN ('A','B','C'))", P);
   const fac = q.get("SELECT COUNT(*) n, SUM(produced >= qty) made, SUM(fat='fail') fatfail, SUM(need_date < ? AND delivered < qty) late FROM materials WHERE project_id=? AND type IN ('factory','blanket')", t, P);
   const man = q.get('SELECT COALESCE(SUM(workers),0) day, COALESCE(SUM(night),0) night, COALESCE(SUM(ot_workers),0) ot, COUNT(DISTINCT team) teams FROM manpower WHERE project_id=? AND date=?', P, t);
   let qs = null;
@@ -599,7 +599,11 @@ app.post('/api/records/:id/sign', auth, wrap((req) => {
 // ---------- Hồ sơ trình duyệt: shop drawing · mẫu vật liệu · phòng mẫu · RFI · chuyển tài liệu ----------
 const hasPos = (u, ...ps) => u.role === 'admin' || u.role === 'manager' || ps.includes(u.position);
 const SUBPRE = { shopdrawing: 'SD', sample: 'MAU', mockup: 'MU', rfi: 'RFI', transmittal: 'TR', submittal: 'SUB' };
-app.get('/api/p/:pid/rfis', auth, wrap((req) => q.all('SELECT r.*, u.full_name creator, a.full_name answerer FROM rfis r LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users a ON a.id=r.answered_by WHERE r.project_id=? ORDER BY r.status, r.id DESC', pid(req)).map((r) => ({ ...r, files: filesOf('rfi', r.id) }))));
+app.get('/api/p/:pid/rfis', auth, wrap((req) => {
+  // Chuẩn hoá các bản ghi nhập từ AI có status='closed' hoặc đã có result A/B/C về status='answered'
+  q.run("UPDATE rfis SET status='answered' WHERE project_id=? AND (status='closed' OR (status='open' AND result IN ('A','B','C')))", pid(req));
+  return q.all('SELECT r.*, u.full_name creator, a.full_name answerer FROM rfis r LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users a ON a.id=r.answered_by WHERE r.project_id=? ORDER BY r.status, r.id DESC', pid(req)).map((r) => ({ ...r, files: filesOf('rfi', r.id) }));
+}));
 app.post('/api/p/:pid/rfis', auth, upload.array('files', 8), wrap((req) => {
   if (req.user.role === 'viewer') throw new Error('Tài khoản chỉ được xem');
   const b = req.body, P = pid(req);
