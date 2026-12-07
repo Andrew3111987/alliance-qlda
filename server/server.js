@@ -526,6 +526,7 @@ function deleteProjectCascade(id) {
       q.run(`DELETE FROM ${tbl} WHERE project_id=?`, id);
     }
     try { q.run('DELETE FROM gsheet_links WHERE project_id=?', id); } catch {}
+    try { q.run('DELETE FROM cpm_plan_links WHERE project_id=?', id); } catch {}
     q.run('DELETE FROM projects WHERE id=?', id);
   });
 }
@@ -1298,6 +1299,94 @@ app.post('/api/p/:pid/ai-import/apply', auth, can('admin', 'manager', 'engineer'
   const out = AI.applyAiData(pid(req), req.user, req.body || {});
   log(req.user, 'ai.import', out.stats);
   return out;
+}));
+
+// ---------- Cầu nối Tiến độ CPM Pro (:3456) ↔ Quản lý dự án Alliance (Kế hoạch vs Thực tế) ----------
+const CPM = require('./cpmBridge');
+app.get('/api/cpm/remote-projects', auth, noGuest, can('admin', 'manager'), async (req, res) => {
+  try {
+    const out = await CPM.listRemoteCpmProjects(req.query.url || CPM.DEFAULT_CPM_URL);
+    return res.json(out);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+});
+app.get('/api/p/:pid/cpm/reconcile', auth, wrap((req) => CPM.reconcilePlanVsActual(pid(req))));
+app.post('/api/p/:pid/cpm/link-pull', auth, noGuest, can('admin', 'manager'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const cpmUrl = b.cpmUrl || CPM.DEFAULT_CPM_URL;
+    const cpmProjectId = b.cpmProjectId || CPM.getLink(pid(req))?.cpm_project_id;
+    if (!cpmProjectId) return res.status(400).json({ error: 'Vui lòng chọn 1 dự án từ Tiến độ CPM Pro để liên kết' });
+    const full = await CPM.fetchCpmProjectFull(cpmProjectId, cpmUrl);
+    const snap = CPM.buildPlanSnapshot(full.projData, full.bundle);
+    CPM.saveLink(pid(req), req.user, { cpmUrl, cpmProjectId, plan: snap, lastPull: now() });
+    const syncStats = (b.syncTasks || b.syncProcurement || b.syncSubmittals || b.syncMeta)
+      ? CPM.applyPlanToAlliance(pid(req), req.user, snap, {
+          syncTasks: Boolean(b.syncTasks),
+          syncProcurement: Boolean(b.syncProcurement),
+          syncSubmittals: Boolean(b.syncSubmittals),
+          syncMeta: Boolean(b.syncMeta),
+        })
+      : null;
+    log(req.user, 'cpm.pull', { cpmProjectId, source: full.source, syncStats });
+    return res.json({ ok: true, source: full.source, syncStats, reconcile: CPM.reconcilePlanVsActual(pid(req)) });
+  } catch (e) {
+    console.error('CPM pull error:', e);
+    return res.status(400).json({ error: e.message || 'Không kéo được kế hoạch từ CPM Pro' });
+  }
+});
+app.post('/api/p/:pid/cpm/upload-backup', auth, can('admin', 'manager'), upMem.single('file'), wrap((req) => {
+  if (!req.file) throw new Error('Chưa chọn file sao lưu JSON (.json) từ Tiến độ CPM Pro');
+  let parsed;
+  try { parsed = JSON.parse(req.file.buffer.toString('utf8')); } catch { throw new Error('File không phải định dạng JSON hợp lệ'); }
+  const projects = Array.isArray(parsed.projects) ? parsed.projects : (parsed.id && parsed.tasks ? [parsed] : []);
+  if (!projects.length) throw new Error('File JSON không chứa danh sách dự án CPM Pro');
+  const bundles = parsed.bundles || {};
+  const targetId = req.body?.cpmProjectId || projects[0].id;
+  if (req.body?.listOnly === '1') {
+    return {
+      projects: projects.map((p) => ({
+        id: p.id,
+        code: p.info?.code || p.code || '',
+        name: p.name || '',
+        taskCount: (p.tasks || []).length,
+      })),
+    };
+  }
+  const chosen = projects.find((p) => p.id === targetId) || projects[0];
+  const snap = CPM.buildPlanSnapshot(chosen, bundles[chosen.id] || {});
+  CPM.saveLink(pid(req), req.user, {
+    cpmUrl: req.body?.cpmUrl || CPM.DEFAULT_CPM_URL,
+    cpmProjectId: chosen.id,
+    plan: snap,
+    lastPull: now(),
+  });
+  const syncStats = (req.body?.syncTasks === '1' || req.body?.syncProcurement === '1' || req.body?.syncSubmittals === '1' || req.body?.syncMeta === '1')
+    ? CPM.applyPlanToAlliance(pid(req), req.user, snap, {
+        syncTasks: req.body?.syncTasks === '1',
+        syncProcurement: req.body?.syncProcurement === '1',
+        syncSubmittals: req.body?.syncSubmittals === '1',
+        syncMeta: req.body?.syncMeta === '1',
+      })
+    : null;
+  log(req.user, 'cpm.upload_backup', { cpmProjectId: chosen.id, syncStats });
+  return { ok: true, source: 'backup-json', syncStats, reconcile: CPM.reconcilePlanVsActual(pid(req)) };
+}));
+app.post('/api/p/:pid/cpm/push-actuals', auth, noGuest, can('admin', 'manager'), async (req, res) => {
+  try {
+    const out = await CPM.pushActualsToCpm(pid(req), req.user, req.body || {});
+    log(req.user, 'cpm.push_actuals', out);
+    return res.json({ ...out, reconcile: CPM.reconcilePlanVsActual(pid(req)) });
+  } catch (e) {
+    console.error('CPM push error:', e);
+    return res.status(400).json({ error: e.message || 'Không đẩy được thực tế sang CPM Pro' });
+  }
+});
+app.delete('/api/p/:pid/cpm/link', auth, noGuest, can('admin', 'manager'), wrap((req) => {
+  q.run('DELETE FROM cpm_plan_links WHERE project_id=?', pid(req));
+  log(req.user, 'cpm.unlink', pid(req));
+  return { ok: true };
 }));
 
 // ---------- Báo cáo tổng hợp (HTML in ra PDF) ----------

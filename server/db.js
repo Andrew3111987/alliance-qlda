@@ -147,6 +147,18 @@ CREATE TABLE IF NOT EXISTS handover_in (
 CREATE TABLE IF NOT EXISTS perf_reports (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, date TEXT NOT NULL, data TEXT, updated_by INTEGER,
   updated TEXT DEFAULT (datetime('now','+7 hours')), UNIQUE(project_id, date));
+CREATE TABLE IF NOT EXISTS cpm_plan_links (
+  project_id INTEGER PRIMARY KEY,
+  cpm_url TEXT DEFAULT 'http://localhost:3456',
+  cpm_project_id TEXT,
+  cpm_project_code TEXT,
+  cpm_project_name TEXT,
+  plan_json TEXT,
+  last_pull TEXT,
+  last_push TEXT,
+  updated_by INTEGER,
+  updated TEXT DEFAULT (datetime('now','+7 hours'))
+);
 `);
 }
 

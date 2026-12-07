@@ -80,7 +80,7 @@ const App = {
     ['sec', '3 · Thi công & nghiệm thu'],
     ['report', '✍', 'Báo cáo ngày'], ['manpower', '☺', 'Nhân lực · Chấm công'], ['plans', '⌗', 'Mặt bằng & lỗi'], ['defects', '☑', 'Punch list'], ['records', '✔', 'Biên bản ITP · Bàn giao'],
     ['sec', '4 · Tiến độ'],
-    ['gantt', '▬', 'Tiến độ CPM · Gantt'], ['weekly', '▦', 'Kế hoạch 3 tuần · PPC'], ['analysis', '◠', 'Phân tích & dự báo'],
+    ['cpm', '⚖', 'Kế hoạch CPM ↔ Thực tế'], ['gantt', '▬', 'Tiến độ CPM · Gantt'], ['weekly', '▦', 'Kế hoạch 3 tuần · PPC'], ['analysis', '◠', 'Phân tích & dự báo'],
     ['sec', '5 · Sản lượng & thanh toán'],
     ['qs', '₫', 'Sản lượng · Thanh toán (QS)'], ['vo', '±', 'Phát sinh (VO)'],
     ['sec', 'Hệ thống'], ['ai', '✦', 'Nhập số liệu bằng AI'], ['gsheet', '⇵', 'Liên kết Google Sheet'], ['import', '⇅', 'Nhập / xuất dữ liệu Excel'], ['admin', '⚙', 'Tài khoản & dự án'],
