@@ -7,13 +7,10 @@ App.views.gantt = async (page, qs) => {
   let viewMode = st.view === 'edit' && canEdit ? 'edit' : 'gantt';
 
   page.innerHTML = `<div class="ph">
-    <div>
-      <h1>Tiến độ CPM · Gantt</h1>
-      <p>Lập tiến độ từ mẫu chuẩn Alliance / BOQ, điều chỉnh trực tiếp ngày & quan hệ CPM (FS/SS/FF/SF), tự tính lại đường găng và đồng bộ toàn dự án.</p>
-    </div>
+    <div><h1>Tiến độ CPM · Gantt</h1></div>
     <div class="sp"></div>
     <div class="btns">
-      ${canEdit ? '<button class="btn pri" id="btn-tpl">✦ Lập tiến độ theo mẫu / BOQ</button><button class="btn" id="add">＋ Hạng mục</button><button class="btn" id="imp">⤒ CSV / XML</button>' : ''}
+      ${canEdit ? '<button class="btn pri" id="btn-tpl">✦ Tạo từ mẫu / BOQ</button><button class="btn" id="add">＋ Hạng mục</button><button class="btn" id="imp">⤒ CSV / XML</button>' : ''}
       <a class="btn" href="${App.P('/export/msp.xml')}">⤓ MS Project</a>
     </div>
   </div>

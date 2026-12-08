@@ -71,19 +71,16 @@ const App = {
   qs() { return new URLSearchParams(location.hash.split('?')[1] || ''); },
   go(h) { location.hash = '#/' + h; },
   NAV: [
-    ['sec', 'Điều hành'],
-    ['portfolio', '◫', 'Tổng quan các dự án'], ['dash', '◧', 'Tổng quan dự án'],
-    ['sec', '1 · Hồ sơ kỹ thuật'],
-    ['submittals', '✎', 'Shop drawing · Mẫu · Phòng mẫu'], ['rfi', '⇄', 'RFI · Chuyển tài liệu'],
-    ['sec', '2 · Đặt hàng & sản xuất'],
-    ['orders', '▣', 'Đơn hàng xưởng · Vật tư'],
-    ['sec', '3 · Thi công & nghiệm thu'],
-    ['report', '✍', 'Báo cáo ngày'], ['manpower', '☺', 'Nhân lực · Chấm công'], ['plans', '⌗', 'Mặt bằng & lỗi'], ['defects', '☑', 'Punch list'], ['records', '✔', 'Biên bản ITP · Bàn giao'],
-    ['sec', '4 · Tiến độ'],
-    ['cpm', '⚖', 'Kế hoạch CPM ↔ Thực tế'], ['gantt', '▬', 'Tiến độ CPM · Gantt'], ['weekly', '▦', 'Kế hoạch 3 tuần · PPC'], ['analysis', '◠', 'Phân tích & dự báo'],
-    ['sec', '5 · Sản lượng & thanh toán'],
-    ['qs', '₫', 'Sản lượng · Thanh toán (QS)'], ['vo', '±', 'Phát sinh (VO)'],
-    ['sec', 'Hệ thống'], ['ai', '✦', 'Nhập số liệu bằng AI'], ['gsheet', '⇵', 'Liên kết Google Sheet'], ['import', '⇅', 'Nhập / xuất dữ liệu Excel'], ['admin', '⚙', 'Tài khoản & dự án'],
+    ['sec', 'Tổng quan'],
+    ['portfolio', '◫', 'Các dự án'], ['dash', '◧', 'Tổng quan'],
+    ['sec', 'Hồ sơ · Vật tư'],
+    ['submittals', '✎', 'Shop · Mẫu'], ['rfi', '⇄', 'RFI · Tài liệu'], ['orders', '▣', 'Đơn hàng · Vật tư'],
+    ['sec', 'Hiện trường'],
+    ['report', '✍', 'Báo cáo ngày'], ['manpower', '☺', 'Nhân lực'], ['plans', '⌗', 'Mặt bằng'], ['defects', '☑', 'Punch list'], ['records', '✔', 'Biên bản ITP'],
+    ['sec', 'Tiến độ · Chi phí'],
+    ['cpm', '⚖', 'KH CPM ↔ Thực tế'], ['gantt', '▬', 'Tiến độ Gantt'], ['weekly', '▦', 'Kế hoạch 3 tuần'], ['analysis', '◠', 'Phân tích & S-Curve'], ['qs', '₫', 'Sản lượng · QS'], ['vo', '±', 'Phát sinh (VO)'],
+    ['sec', 'Hệ thống'],
+    ['ai', '✦', 'Nhập bằng AI'], ['gsheet', '⇵', 'Google Sheet'], ['import', '⇅', 'Nhập / Xuất Excel'], ['admin', '⚙', 'Quản trị & Chia sẻ'],
   ],
   MNAV: [['dash', '◧', 'Tổng quan'], ['report', '✍', 'Báo cáo'], ['manpower', '☺', 'Nhân lực'], ['plans', '⌗', 'Mặt bằng'], ['more', '☰', 'Thêm']],
   navAllowed(key) {
@@ -157,25 +154,32 @@ const App = {
     const r = this.route();
     const curP = this.project;
     const isGuest = Boolean(this.me.is_project_guest);
-    app.innerHTML = `<div class="shell">
-      <aside class="side"><div class="brand"><div class="logo">${LOGO.mark}</div><div>Quản lý dự án<small>Alliance · Thi công nội thất</small></div></div>
-        <nav class="nav">${this.nav().map((n) => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : `<a href="#/${n[0]}" class="${r === n[0] ? 'on' : ''}"><span class="ic">${n[1]}</span>${n[2]}</a>`).join('')}</nav>
-        <div class="foot">${esc(this.me.full_name)}<br>${isGuest ? `🔒 Dự án ${esc(this.me.scoped_project_code || curP?.code || '')} · ${this.me.role === 'viewer' ? 'Chỉ xem' : 'Cập nhật'}` : `${esc(this.me.position || ROLE[this.me.role])} · ${PARTY[this.me.party]}`}</div></aside>
+    const mini = localStorage.getItem('ct_mini') === '1';
+    app.innerHTML = `<div class="shell${mini ? ' mini' : ''}">
+      <aside class="side"><div class="brand"><div class="logo">${LOGO.mark}</div><div>Quản lý dự án<small>Alliance Fit-out</small></div></div>
+        <nav class="nav">${this.nav().map((n) => n[0] === 'sec' ? `<div class="sec">${n[1]}</div>` : `<a href="#/${n[0]}" class="${r === n[0] ? 'on' : ''}" title="${esc(n[2])}"><span class="ic">${n[1]}</span><span class="lb">${n[2]}</span></a>`).join('')}</nav>
+        <div class="foot">${esc(this.me.full_name)}<br>${isGuest ? `🔒 ${esc(this.me.scoped_project_code || curP?.code || '')}` : `${esc(this.me.position || ROLE[this.me.role])}`}</div></aside>
       <div class="main">
-        <div class="offline-bar">⚠ Mất kết nối — báo cáo vẫn lưu trên máy và tự gửi khi có mạng. <span id="q-count"></span></div>
+        <div class="offline-bar">⚠ Mất kết nối — dữ liệu lưu tạm trên máy. <span id="q-count"></span></div>
         <header class="top">
+          <button class="btn sm" id="side-tog" type="button" title="Thu gọn / Mở rộng menu">☰</button>
           ${isGuest
-            ? `<div class="proj-locked" title="Phiên đăng nhập riêng dự án này — không thể chuyển dự án khác">🔒 ${esc(curP?.code || this.me.scoped_project_code || '')} — ${esc(curP?.name || this.me.scoped_project_name || '')}</div>`
+            ? `<div class="proj-locked" title="Chỉ xem & cập nhật dự án này">🔒 ${esc(curP?.code || this.me.scoped_project_code || '')} — ${esc(curP?.name || this.me.scoped_project_name || '')}</div>`
             : `<select id="proj">${this.projects.map((p) => `<option value="${p.id}" ${p.id === this.pid ? 'selected' : ''}>${esc(p.code)} — ${esc(p.name)}</option>`).join('')}</select>
-               ${this.canManageProjects() && curP ? '<button class="btn sm" id="top-share" type="button" title="Lấy link chia sẻ & đặt mật khẩu riêng cho dự án này">🔗 Chia sẻ</button>' : ''}`}
+               ${this.canManageProjects() && curP ? '<button class="btn sm" id="top-share" type="button" title="Chia sẻ link & mật khẩu dự án">🔗 Chia sẻ</button>' : ''}`}
           <div class="sp"></div>
-          <button class="bell" id="bell" title="Việc cần bạn xử lý">🔔<b id="bell-n" hidden></b></button>
+          <button class="bell" id="bell" title="Việc cần xử lý">🔔<b id="bell-n" hidden></b></button>
           <div class="who"><div class="av">${esc((this.me.full_name || 'A')[0])}</div><span>${esc(this.me.full_name)}</span></div>
           <button class="btn sm" id="logout">Thoát</button>
         </header>
         <div class="page" id="page"><div class="empty">Đang tải…</div></div>
       </div></div>
       <nav class="mnav">${this.MNAV.map((n) => `<a href="#/${n[0]}" class="${r === n[0] ? 'on' : ''}"><span class="ic">${n[1]}</span>${n[2]}</a>`).join('')}</nav>`;
+    if ($('#side-tog')) $('#side-tog').onclick = () => {
+      const sh = $('.shell');
+      const on = sh.classList.toggle('mini');
+      localStorage.setItem('ct_mini', on ? '1' : '0');
+    };
     if ($('#proj')) $('#proj').onchange = (e) => { this.pid = +e.target.value; localStorage.setItem('ct_pid', this.pid); this.render(); };
     if ($('#top-share')) $('#top-share').onclick = () => typeof shareProjectModal === 'function' && shareProjectModal(curP);
     $('#logout').onclick = async () => {
@@ -214,10 +218,9 @@ const App = {
     const mode = shareInfo || shareErr ? 'share' : (forceMode || 'admin');
     const savedName = localStorage.getItem('ct_guest_name') || '';
     const steps = [
-      'Link tổng dành riêng cho Quản trị tổng — đăng nhập 1 tài khoản để điều hành tất cả dự án',
-      'Mỗi dự án có 1 đường link chia sẻ & mật khẩu riêng biệt (giống Google Drive)',
-      'Chỉ người có đúng đường link và mật khẩu dự án mới được xem & cập nhật dự án đó',
-      'Dữ liệu từng dự án tách biệt hoàn toàn: Tiến độ CPM, Shop drawing, Đơn hàng, ITP, AI & Google Sheet',
+      'Link tổng dành cho Quản trị tổng (tất cả dự án)',
+      'Mỗi dự án dùng 1 link & mật khẩu riêng',
+      'Đối chiếu Kế hoạch CPM ↔ Thực tế thi công',
     ];
 
     let rightHTML = '';
@@ -296,10 +299,10 @@ const App = {
     app.innerHTML = `<div class="lg-bg"><div class="lg-card">
       <div class="lg-left">
         <div class="lg-brand"><div class="lg-logo">${LOGO.mark}</div><div><b>Quản lý dự án</b><span>Alliance · Interior Fit-out Project Management</span></div></div>
-        <h1>Mỗi dự án là một không gian riêng biệt, bảo mật bằng link & mật khẩu</h1>
-        <p>Link tổng chỉ dành cho Quản trị tổng. Khi chia sẻ dự án (giống Google Drive), ai có đúng đường link và mật khẩu dự án mới vào kiểm tra và cập nhật dữ liệu.</p>
+        <h1>Quản lý Dự án Nội thất Alliance</h1>
+        <p>Tách biệt từng dự án theo link & mật khẩu riêng — cập nhật hiện trường và đối chiếu kế hoạch theo thời gian thực.</p>
         <ul>${steps.map((x) => `<li>${ICON.shield}<span>${x}</span></li>`).join('')}</ul>
-        <div class="lg-foot">${ICON.building}<span>Công ty TNHH Xây dựng & Nội thất Cao cấp Alliance</span></div>
+        <div class="lg-foot">${ICON.building}<span>Alliance Construction & Interior</span></div>
       </div>
       ${rightHTML}
     </div></div>`;

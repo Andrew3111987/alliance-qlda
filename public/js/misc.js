@@ -24,8 +24,8 @@ App.views.submittals = async (page, qs) => {
   let viewMode = localStorage.getItem('ct_sub_view') || 'kanban';
   let searchQ = '';
 
-  page.innerHTML = `<div class="ph"><div><h1>Shop drawing · Mẫu vật liệu · Phòng mẫu</h1><p>Hồ sơ phải được duyệt (A/B) trước khi đặt hàng xưởng và thi công đại trà. Kết quả C phải trình lại (R1, R2…).</p></div><div class="sp"></div>
-    <div class="btns">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Nhập từ Excel</a>' : ''}${canAct() && App.me.party === 'contractor' ? '<button class="btn pri" id="nr">＋ Trình hồ sơ</button>' : ''}</div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Shop drawing · Mẫu · Phòng mẫu</h1></div><div class="sp"></div>
+    <div class="btns">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Excel</a>' : ''}${canAct() && App.me.party === 'contractor' ? '<button class="btn pri" id="nr">＋ Trình hồ sơ</button>' : ''}</div></div>
   <div class="tabs"><button data-k="" class="${!kind ? 'on' : ''}">Tất cả (${rows.length})</button>${kinds.map((k) => `<button data-k="${k}" class="${kind === k ? 'on' : ''}">${KIND[k]} (${rows.filter((r) => r.kind === k).length})</button>`).join('')}</div>
   <div class="filters" style="align-items:center;margin-bottom:12px">
     <div class="btns" style="gap:4px">
@@ -110,7 +110,7 @@ App.views.submittals = async (page, qs) => {
 App.views.rfi = async (page, qs) => {
   const all = await App.api(App.P('/rfis'));
   const kind = qs.get('kind') || 'rfi';
-  page.innerHTML = `<div class="ph"><div><h1>RFI · Chuyển tài liệu</h1><p>Câu hỏi kỹ thuật gửi TVGS/TVTK và phiếu chuyển tài liệu cho các bên.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>RFI · Chuyển tài liệu</h1></div><div class="sp"></div>
     ${canAct() ? '<button class="btn pri" id="nr">＋ Tạo mới</button>' : ''}</div>
   <div class="tabs">${['rfi', 'transmittal'].map((k) => `<button data-k="${k}" class="${kind === k ? 'on' : ''}">${KIND[k]} (${all.filter((r) => r.kind === k && r.status === 'open').length} mở)</button>`).join('')}</div>
   <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Số</th><th>Nội dung</th><th>Gửi tới</th><th>Hạn</th><th>Trạng thái</th></tr></thead><tbody>
@@ -183,8 +183,8 @@ App.views.orders = async (page, qs) => {
   const list = mats.filter((m) => !type || m.type === type);
   const late = (m) => m.need_date && m.need_date < t && m.delivered < m.qty;
   const fac = mats.filter((m) => m.type === 'factory');
-  page.innerHTML = `<div class="ph"><div><h1>Đơn hàng xưởng · Vật tư</h1><p>Duyệt hồ sơ → đặt hàng → sản xuất tại xưởng → FAT → về dự án → lắp đặt. Hàng về trễ so với ngày cần tại dự án hiện màu đỏ.</p></div><div class="sp"></div>
-    <div class="btns">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Nhập từ Excel</a>' : ''}${canEdit ? '<button class="btn pri" id="nm">＋ Đơn hàng</button>' : ''}</div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Đơn hàng xưởng · Vật tư</h1></div><div class="sp"></div>
+    <div class="btns">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Excel</a>' : ''}${canEdit ? '<button class="btn pri" id="nm">＋ Đơn hàng</button>' : ''}</div></div>
   <div class="grid g4 kpis" style="margin-bottom:14px">
     <div class="card kpi"><div class="l">Đơn hàng xưởng</div><div class="v">${fac.length}</div><div class="s">${fac.filter((m) => m.produced >= m.qty).length} đã sản xuất xong</div></div>
     <div class="card kpi ${fac.some((m) => m.fat === 'fail') ? 'warn' : ''}"><div class="l">FAT không đạt</div><div class="v">${fac.filter((m) => m.fat === 'fail').length}</div><div class="s">${fac.filter((m) => m.fat === 'pass').length} đã đạt FAT</div></div>
@@ -268,8 +268,8 @@ App.views.manpower = async (page, qs) => {
   const trades = [...new Set(tasks.map((t) => t.trade))];
   const canAdd = canAct() && ['contractor', 'sub'].includes(App.me.party);
   const max = Math.max(1, ...trend.map((d) => d.workers + d.night));
-  page.innerHTML = `<div class="ph"><div><h1>Nhân lực · Chấm công</h1><p>Danh sách nhân lực hằng ngày theo tổ đội (ManPower Daily List). Giờ công: sáng 7:30–11:30 · chiều 13:00–17:00 · tăng ca chấm vào 17:30.</p></div><div class="sp"></div>
-    <div class="btns"><input type="date" class="inp" id="md" value="${date}" style="width:auto">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Nhập từ Excel</a>' : ''}${canAdd ? '<button class="btn pri" id="na">＋ Khai nhân lực</button>' : ''}</div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Nhân lực · Chấm công</h1></div><div class="sp"></div>
+    <div class="btns"><input type="date" class="inp" id="md" value="${date}" style="width:auto">${App.can('admin', 'manager') && App.me.party === 'contractor' ? '<a class="btn" href="#/import">⤒ Excel</a>' : ''}${canAdd ? '<button class="btn pri" id="na">＋ Khai nhân lực</button>' : ''}</div></div>
   <div class="grid g4 kpis" style="margin-bottom:14px">
     <div class="card kpi"><div class="l">Ca ngày</div><div class="v">${sum('workers')}</div><div class="s">${rows.length} tổ đội</div></div>
     <div class="card kpi"><div class="l">Ca tối</div><div class="v">${sum('night')}</div><div class="s">người</div></div>
@@ -302,7 +302,7 @@ App.views.qs = async (page) => {
   const u = App.me, isQS = u.party === 'contractor' && (u.role === 'admin' || u.role === 'manager' || u.position === 'QS');
   const canApprove = ['pmcs', 'owner'].includes(u.party) && u.role !== 'viewer';
   const maxW = Math.max(1, ...d.weekly.map((w) => w.value));
-  page.innerHTML = `<div class="ph"><div><h1>Sản lượng · Thanh toán</h1><p>Sản lượng = khối lượng báo cáo hiện trường × đơn giá BOQ. Hồ sơ thanh toán theo đợt (IPC): trình → TVGS/CĐT duyệt → thanh toán.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Sản lượng · Thanh toán (QS)</h1></div><div class="sp"></div>
     ${isQS ? '<button class="btn pri" id="np">＋ Lập đợt thanh toán</button>' : ''}</div>
   <div class="grid g4 kpis" style="margin-bottom:14px">
     <div class="card kpi"><div class="l">Giá trị hợp đồng</div><div class="v">${vnd(d.contract)}</div><div class="s">BOQ hạng mục ${vnd(d.boqValue)}</div></div>
@@ -362,13 +362,12 @@ async function shareProjectModal(p, onDone) {
         <span class="small muted">(${cur.active_sessions || 0} phiên đang mở bằng link)</span>
       </div>
       <div class="share-box">
-        <div class="small" style="font-weight:700;color:var(--ink2)">Đường link riêng của dự án ${esc(cur.code)} — ${esc(cur.name)}</div>
+        <div class="small" style="font-weight:700;color:var(--ink2)">Link riêng dự án ${esc(cur.code)} — ${esc(cur.name)}</div>
         <div class="share-url">
           <input id="sh-url" readonly value="${esc(link)}" onclick="this.select()">
           <button class="btn pri sm" id="sh-copy" type="button">📋 Copy link</button>
-          <button class="btn sm" id="sh-zalo" type="button">💬 Copy tin gửi Zalo</button>
+          <button class="btn sm" id="sh-zalo" type="button">💬 Tin Zalo</button>
         </div>
-        <div class="small muted" style="margin-top:6px">Người nhận mở đúng link này và nhập mật khẩu dự án bên dưới. Họ chỉ thấy & cập nhật đúng dữ liệu của dự án <b>${esc(cur.code)}</b>, không thấy các dự án khác.</div>
       </div>
       ${justSetPass ? `<div class="hint" style="background:#ecfdf5;border:1px solid #86efac;margin-bottom:14px">
         <b>✅ Đã lưu mật khẩu dự án mới:</b> <code style="font-size:15px;font-weight:700;background:#fff;padding:2px 8px;border-radius:6px;border:1px solid #bbf7d0">${esc(justSetPass)}</code>
@@ -395,10 +394,9 @@ async function shareProjectModal(p, onDone) {
         <div class="field">
           <label>${cur.has_password ? 'Đổi mật khẩu mới cho dự án (để trống nếu giữ nguyên mật khẩu hiện tại)' : 'Đặt mật khẩu riêng cho dự án * (bắt buộc để mở link)'}</label>
           <div style="display:flex;gap:8px">
-            <input name="password" id="sh-pw" placeholder="VD: ${esc(cur.code)}@2026 (tối thiểu 4 ký tự)" autocomplete="new-password" style="flex:1">
-            <button class="btn" id="sh-gen" type="button">🎲 Tạo ngẫu nhiên</button>
+            <input name="password" id="sh-pw" placeholder="VD: ${esc(cur.code)}@2026 (≥ 4 ký tự)" autocomplete="new-password" style="flex:1">
+            <button class="btn" id="sh-gen" type="button">🎲 Ngẫu nhiên</button>
           </div>
-          <div class="small muted" style="margin-top:4px">Khi đổi mật khẩu, các thiết bị đang đăng nhập cũ vào dự án này sẽ tự động bị đăng xuất để đảm bảo bảo mật.</div>
         </div>
         <div class="btns" style="margin-top:14px">
           <button class="btn pri" type="submit">💾 Lưu cài đặt chia sẻ</button>
@@ -637,10 +635,7 @@ App.views.portfolio = async (page) => {
   const tot = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
 
   page.innerHTML = `<div class="ph">
-    <div>
-      <h1>Tổng quan các dự án</h1>
-      <p>Dành cho Quản trị tổng / BGĐ — theo dõi tất cả dự án, lấy đường link chia sẻ & đặt mật khẩu riêng cho từng dự án.</p>
-    </div>
+    <div><h1>Tổng quan các dự án</h1></div>
     <div class="sp"></div>
     <div class="btns">
       ${canEdit && demoCount > 1 ? `<button class="btn" id="pf-dedupe" type="button">🧹 Dọn ${demoCount - 1} dự án DEMO trùng</button>` : ''}
@@ -713,7 +708,7 @@ App.views.weekly = async (page) => {
   const w = la.weeks;
   const reasons = ['Thiếu nhân lực', 'Vật tư / đồ gỗ về trễ', 'Chờ nghiệm thu bước trước', 'Mặt bằng chưa bàn giao', 'Chờ shop drawing / mẫu duyệt', 'FAT không đạt', 'Thời tiết', 'Khác'];
   const last = ppc.weeks[ppc.weeks.length - 1];
-  page.innerHTML = `<div class="ph"><div><h1>Kế hoạch 3 tuần · PPC</h1><p>Ban chỉ huy cam kết khối lượng theo tuần. PPC = số cam kết hoàn thành ÷ tổng cam kết, mục tiêu ≥ 80%.</p></div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Kế hoạch 3 tuần · PPC</h1></div></div>
   <div class="grid g64" style="margin-bottom:14px">
     <div class="card"><h2>Kế hoạch 3 tuần tới</h2><div class="tw" style="max-height:540px"><table class="t"><thead><tr><th>Hạng mục</th><th class="right">Còn lại</th><th class="right">Cần/ngày</th>${w.map((x) => `<th class="right nowrap">Tuần ${vnDate(x).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>
       ${la.rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc(r.wbs)} · hạn ${vnDate(r.finish)} ${stateChip(r.state)}</div></td><td class="right num">${fmt(r.remain, 1)} ${esc(r.unit)}</td><td class="right num"><b>${fmt(r.per_day, 1)}</b></td>
@@ -798,19 +793,16 @@ const POSITIONS = ['BGĐ', 'PM', 'CHT', 'Kỹ sư', 'QA/QC', 'QS', 'Xưởng', '
 App.views.admin = async (page, qs) => {
   const tab = qs.get('tab') || 'project';
   const isAdmin = App.can('admin') && !App.me.is_project_guest;
-  page.innerHTML = `<div class="ph"><div><h1>Dự án, Link chia sẻ & Quản trị tổng</h1><p>Mỗi dự án có 1 đường link & mật khẩu riêng (giống Google Drive). Tài khoản Quản trị tổng (<b>${esc(App.me.username)}</b>) đăng nhập được vào tất cả các dự án.</p></div></div>
-    <div class="tabs"><button data-t="project" class="${tab === 'project' ? 'on' : ''}">🔗 Dự án & Link chia sẻ</button><button data-t="users" class="${tab === 'users' ? 'on' : ''}">👑 Tài khoản Quản trị</button><button data-t="me" class="${tab === 'me' ? 'on' : ''}">🔑 Mật khẩu của tôi</button>${isAdmin ? `<button data-t="audit" class="${tab === 'audit' ? 'on' : ''}">Nhật ký</button>` : ''}</div><div id="ac"></div>`;
+  page.innerHTML = `<div class="ph"><div><h1>Quản trị & Chia sẻ dự án</h1></div></div>
+    <div class="tabs"><button data-t="project" class="${tab === 'project' ? 'on' : ''}">🔗 Dự án & Chia sẻ</button><button data-t="users" class="${tab === 'users' ? 'on' : ''}">👑 Quản trị tổng</button><button data-t="me" class="${tab === 'me' ? 'on' : ''}">🔑 Đổi mật khẩu</button>${isAdmin ? `<button data-t="audit" class="${tab === 'audit' ? 'on' : ''}">Nhật ký</button>` : ''}</div><div id="ac"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => App.go('admin?tab=' + b.dataset.t)));
   const el = $('#ac');
   if (tab === 'users') {
     App.cache.users = null;
     const users = await App.users();
-    el.innerHTML = `<div class="hint" style="margin-bottom:12px">
-        <b>👑 Tài khoản Quản trị tổng:</b> Chỉ giữ thông tin người quản trị (truy cập được <b>tất cả dự án</b> khi đăng nhập vào link tổng). Từng dự án riêng biệt sẽ dùng <b>Link chia sẻ + Mật khẩu dự án</b> tại tab <b>"🔗 Dự án & Link chia sẻ"</b>.
-      </div>
-      ${isAdmin ? '<div class="btns" style="margin-bottom:12px"><button class="btn pri" id="nu">＋ Thêm tài khoản Quản trị tổng</button></div>' : ''}
-      <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Quyền truy cập</th><th>Trạng thái</th>${isAdmin ? '<th class="right">Thao tác</th>' : ''}</tr></thead><tbody>
-      ${users.map((u) => `<tr><td><b>${esc(u.full_name)}</b> ${u.role === 'admin' ? '<span class="chip g">Quản trị tổng · Tất cả dự án</span>' : ''}</td><td><code>${esc(u.username)}</code></td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${ROLE[u.role]}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã khoá</span>'}</td>${isAdmin ? `<td class="right nowrap"><button class="btn sm" data-ue="${u.id}" type="button">✎ Sửa</button>${u.id !== App.me.id ? ` <button class="btn sm dan" data-ud="${u.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
+    el.innerHTML = `${isAdmin ? '<div class="btns" style="margin-bottom:10px"><button class="btn pri" id="nu">＋ Thêm Quản trị tổng</button></div>' : ''}
+      <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Họ tên</th><th>Tài khoản</th><th>Chức danh</th><th>Quyền</th><th>Trạng thái</th>${isAdmin ? '<th class="right">Thao tác</th>' : ''}</tr></thead><tbody>
+      ${users.map((u) => `<tr><td><b>${esc(u.full_name)}</b> ${u.role === 'admin' ? '<span class="chip g">Quản trị tổng</span>' : ''}</td><td><code>${esc(u.username)}</code></td><td><i class="pb ${POSC[u.position] || ''}">${esc(u.position || '—')}</i></td><td>${ROLE[u.role]}</td><td>${u.active ? '<span class="chip g">Hoạt động</span>' : '<span class="chip">Đã khoá</span>'}</td>${isAdmin ? `<td class="right nowrap"><button class="btn sm" data-ue="${u.id}" type="button">✎ Sửa</button>${u.id !== App.me.id ? ` <button class="btn sm dan" data-ud="${u.id}" type="button">Xoá</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
     if (isAdmin) {
       $('#nu').onclick = () => userModal();
       $$('[data-ue]', el).forEach((b) => (b.onclick = () => userModal(users.find((u) => u.id === +b.dataset.ue))));

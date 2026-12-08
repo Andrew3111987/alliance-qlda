@@ -26,34 +26,30 @@ App.views.cpm = async (page, qs) => {
 
   async function openLinkModal(currentUrl, currentCpmId) {
     const defUrl = currentUrl || '/cpm';
-    const m = App.modal('🔗 Liên kết Kế hoạch từ Tiến độ CPM Pro', `
-      <div class="hint" style="margin-bottom:12px">
-        <b>2 phần mềm đã chạy chung trên cùng 1 máy chủ Cloud (và trên máy):</b><br>
-        • <b>Tiến độ CPM Pro</b> (<code>/cpm</code>): Lập kế hoạch Tiến độ CPM, Mua hàng (PR/PO/WO), Shop drawing &amp; Mẫu, Ngân sách &amp; Dòng tiền.<br>
-        • <b>Quản lý dự án Alliance</b>: Cập nhật thực tế hiện trường hằng ngày, đối chiếu <b>Kế hoạch ↔ Thực tế</b> và đẩy % thực tế ngược sang CPM để tự điều chỉnh kế hoạch.
-      </div>
-      <div class="card" style="margin-bottom:12px;background:#f8faf9">
-        <h3 style="margin-top:0">Cách 1 · Chọn dự án từ Tiến độ CPM Pro tích hợp (<code>/cpm</code>)</h3>
-        <div style="display:flex;gap:8px;margin-bottom:10px">
-          <input class="inp" id="cpm-url" value="${esc(defUrl)}" placeholder="/cpm (tích hợp sẵn) hoặc http://localhost:3456" style="flex:1">
-          <button class="btn" id="cpm-scan" type="button">↻ Quét dự án</button>
+    const m = App.modal('🔗 Liên kết Tiến độ CPM Pro', `
+      <div class="card" style="margin-bottom:10px;background:#f8faf9">
+        <h3 style="margin:0 0 8px">1 · Chọn dự án từ Tiến độ CPM (<code>/cpm</code>)</h3>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <input class="inp" id="cpm-url" value="${esc(defUrl)}" placeholder="/cpm" style="flex:1">
+          <button class="btn" id="cpm-scan" type="button">↻ Quét</button>
         </div>
-        <div id="cpm-remote-box"><div class="small muted">Đang tải danh sách dự án CPM…</div></div>
+        <div id="cpm-remote-box"><div class="small muted">Đang tải…</div></div>
       </div>
-      <div class="card" style="margin-bottom:12px">
-        <h3 style="margin-top:0">Cách 2 · Tải file sao lưu JSON từ CPM Pro trên máy lên Cloud</h3>
-        <div class="small muted" style="margin-bottom:8px">Trong CPM Pro, bấm <b>SQLite LAN → Tải bản sao lưu toàn bộ DB (.json)</b> rồi chọn file tại đây — hệ thống tự nạp lên <code>/cpm</code> Cloud và liên kết ngay:</div>
+      <div class="card" style="margin-bottom:10px">
+        <h3 style="margin:0 0 8px">2 · Hoặc tải file JSON từ CPM Pro</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <input type="file" id="cpm-file" accept=".json,application/json" style="flex:1">
           <select class="inp" id="cpm-file-proj" style="width:auto;display:none"></select>
         </div>
       </div>
       <div class="card" style="background:#f0fdf4;border-color:#bbf7d0">
-        <h3 style="margin-top:0">Tuỳ chọn đồng bộ khung Kế hoạch vào dự án Thực tế</h3>
-        <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="sy-tasks" checked> <span>Đồng bộ danh mục hạng mục Tiến độ (WBS, ngày BĐ–KT, giá trị BOQ — không xoá báo cáo ngày đã nhập)</span></label>
-        <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="sy-proc" checked> <span>Đồng bộ Kế hoạch Mua hàng &amp; Xưởng (PR/PO/WO → Đơn hàng xưởng &amp; Vật tư)</span></label>
-        <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="sy-sub" checked> <span>Đồng bộ Kế hoạch Shop drawing &amp; Mẫu (→ Hồ sơ kỹ thuật)</span></label>
-        <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="sy-meta" checked> <span>Cập nhật ngày khởi công, hoàn thành, giá trị Hợp đồng &amp; Ngân sách từ CPM</span></label>
+        <h3 style="margin:0 0 6px">Đồng bộ vào dự án Thực tế</h3>
+        <div class="row" style="gap:6px">
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="sy-tasks" checked> Hạng mục WBS</label>
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="sy-proc" checked> Mua hàng &amp; Xưởng</label>
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="sy-sub" checked> Shop &amp; Mẫu</label>
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="sy-meta" checked> Ngày &amp; Giá trị HĐ</label>
+        </div>
       </div>
     `, {
       wide: true,
@@ -149,18 +145,11 @@ App.views.cpm = async (page, qs) => {
   }
 
   function openPushModal() {
-    const m = App.modal('📤 Đẩy Thực tế sang Tiến độ CPM Pro & Điều chỉnh kế hoạch', `
-      <div class="hint" style="margin-bottom:12px">
-        Hệ thống sẽ đẩy toàn bộ số liệu <b>Thực tế hiện trường</b> của dự án <b>${esc(App.project?.code)}</b> sang máy chủ <b>Tiến độ CPM Pro</b> (<code>${esc(data.link.cpm_url)}</code>):
-        <ul style="margin:6px 0 0;padding-left:18px;line-height:1.7">
-          <li>Cập nhật <b>% hoàn thành thực tế</b> cho từng công việc WBS trên Gantt CPM &amp; đặt ngày báo cáo = hôm nay (<b>${vnDate(todayVN())}</b>).</li>
-          <li>Cập nhật <b>khối lượng đã đặt / đã giao / kết quả FAT</b> sang mục Đặt hàng – Mua hàng – Sản xuất (PR/PO/WO).</li>
-          <li>Cập nhật <b>kết quả duyệt A / B / C &amp; ngày duyệt</b> sang Sổ Shopdrawing &amp; Mẫu vật liệu.</li>
-        </ul>
-      </div>
+    const m = App.modal('📤 Đẩy Thực tế → CPM Pro', `
+      <div class="small muted" style="margin-bottom:10px">Cập nhật <b>% hoàn thành</b>, <b>giao hàng/FAT</b> và <b>kết quả duyệt A/B/C</b> của dự án <b>${esc(App.project?.code)}</b> sang CPM Pro.</div>
       <label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;cursor:pointer">
         <input type="checkbox" id="push-auto" checked style="margin-top:3px">
-        <span><b>Tự động điều chỉnh kế hoạch theo tiến độ thực tế</b><br><span class="small muted">Khi công tác ngoài công trường bị trễ so với kế hoạch gốc, tự động tính lại ngày dự báo các công tác kế tiếp (đường găng CPM) và dời tương ứng <b>Ngày cần hàng (Mua hàng)</b>, <b>Hạn cần duyệt (Shop/Mẫu)</b> và <b>Ngày dự kiến thu tiền (Mốc thanh toán)</b> trong CPM Pro (giữ nguyên Baseline gốc để đối chiếu).</span></span>
+        <span><b>Tự động điều chỉnh kế hoạch theo thực tế</b><br><span class="small muted">Tính lại đường găng &amp; dời tương ứng hạn Mua hàng, Shop/Mẫu, Thu tiền cho việc bị trượt.</span></span>
       </label>
     `, {
       foot: '<button class="btn" data-close type="button">Huỷ</button><button class="btn pri" id="do-push" type="button">📤 Đẩy thực tế &amp; Điều chỉnh kế hoạch</button>',
@@ -177,23 +166,16 @@ App.views.cpm = async (page, qs) => {
   // ===== CHƯA LIÊN KẾT =====
   if (!data.linked) {
     page.innerHTML = `<div class="ph">
-      <div>
-        <h1>⚖️ Kế hoạch CPM Pro ↔ Thực tế Dự án</h1>
-        <p>Liên kết phần mềm <b>Tiến độ CPM Pro (http://localhost:3456)</b> làm nguồn <b>Kế hoạch</b> (Tiến độ, Mua hàng, Shop/Mẫu, Ngân sách) để đối chiếu trực tiếp với <b>Thực tế thi công</b> trong Alliance.</p>
-      </div>
+      <div><h1>⚖️ Kế hoạch CPM ↔ Thực tế</h1></div>
       <div class="sp"></div>
       <div class="btns">
-        ${canLink ? '<button class="btn pri" id="cpm-connect-btn" type="button">🔗 Liên kết dự án CPM Pro</button>' : ''}
+        ${canLink ? '<button class="btn pri" id="cpm-connect-btn" type="button">🔗 Liên kết CPM Pro</button>' : ''}
       </div>
     </div>
-    <div class="card" style="max-width:780px">
-      <h2 style="margin-top:0">Dự án ${esc(App.project?.code || '')} chưa liên kết kế hoạch từ Tiến độ CPM Pro</h2>
-      <p class="muted" style="line-height:1.7">Khi liên kết 2 hệ thống:</p>
-      <div class="grid g2" style="margin:12px 0 18px">
-        <div class="hint" style="margin:0"><b>1. Phần mềm Tiến độ CPM (:3456) = KẾ HOẠCH</b><br>Lập tiến độ CPM đường găng, Kế hoạch mua hàng (PR/PO/WO), Kế hoạch trình duyệt Shop/Mẫu, Ngân sách &amp; Dòng tiền dự kiến.</div>
-        <div class="hint" style="margin:0;background:#eff6ff"><b>2. Quản lý Dự án Alliance = THỰC TẾ</b><br>Cập nhật báo cáo ngày, giao hàng, duyệt A/B/C, sản lượng thanh toán → tự động <b>đối chiếu Kế hoạch vs Thực tế</b> &amp; đẩy ngược sang CPM để tự điều chỉnh kế hoạch.</div>
-      </div>
-      ${canLink ? '<button class="btn pri" id="cpm-connect-btn2" type="button">🔗 Chọn dự án từ CPM Pro (:3456) hoặc tải JSON ngay</button>' : '<p class="small muted">Liên hệ Quản trị tổng để gắn kế hoạch CPM Pro cho dự án này.</p>'}
+    <div class="card" style="max-width:620px">
+      <h2 style="margin-top:0">Dự án ${esc(App.project?.code || '')} chưa gắn kế hoạch CPM</h2>
+      <p class="small muted" style="margin:0 0 14px">Gắn kế hoạch từ CPM Pro để đối chiếu 4 mảng: Tiến độ · Mua hàng · Shop/Mẫu · Ngân sách.</p>
+      ${canLink ? '<button class="btn pri" id="cpm-connect-btn2" type="button">🔗 Chọn kế hoạch CPM Pro</button>' : '<p class="small muted">Liên hệ Quản trị tổng để gắn kế hoạch.</p>'}
     </div>`;
     if ($('#cpm-connect-btn')) $('#cpm-connect-btn').onclick = () => openLinkModal();
     if ($('#cpm-connect-btn2')) $('#cpm-connect-btn2').onclick = () => openLinkModal();
@@ -207,48 +189,47 @@ App.views.cpm = async (page, qs) => {
 
   page.innerHTML = `<div class="ph">
     <div>
-      <h1>⚖️ Đối chiếu Kế hoạch (CPM) ↔ Thực tế (Alliance)</h1>
-      <p>Kế hoạch nguồn: <b>${data.link.cpm_project_code ? esc(data.link.cpm_project_code) + ' — ' : ''}${esc(data.link.cpm_project_name || data.link.cpm_project_id)}</b>
-        · Kéo KH: ${vnDT(data.link.last_pull)}${data.link.last_push ? ` · Đẩy TT sang CPM: ${vnDT(data.link.last_push)}` : ''}</p>
+      <h1>⚖️ Kế hoạch CPM ↔ Thực tế</h1>
+      <p>Nguồn: <b>${data.link.cpm_project_code ? esc(data.link.cpm_project_code) + ' — ' : ''}${esc(data.link.cpm_project_name || data.link.cpm_project_id)}</b>${data.link.last_pull ? ` · ${vnDT(data.link.last_pull)}` : ''}</p>
     </div>
     <div class="sp"></div>
     <div class="btns">
-      ${canLink ? '<button class="btn pri" id="btn-push" type="button">📤 Đẩy Thực tế → CPM</button>' : ''}
-      ${canLink ? '<button class="btn" id="btn-pull" type="button">🔄 Kéo lại Kế hoạch</button>' : ''}
+      ${canLink ? '<button class="btn pri" id="btn-push" type="button">📤 Đẩy TT → CPM</button>' : ''}
+      ${canLink ? '<button class="btn" id="btn-pull" type="button">🔄 Kéo KH</button>' : ''}
       ${canLink ? '<button class="btn" id="btn-link" type="button">⚙ Đổi liên kết</button>' : ''}
-      <button class="btn" id="btn-open-cpm" type="button" title="Chỉ mở đúng CPM của dự án này — các dự án khác bị khoá">🔒 Mở CPM dự án này</button>
+      <button class="btn" id="btn-open-cpm" type="button">🔒 Mở CPM</button>
     </div>
   </div>
 
-  <div class="grid g4 kpis" style="margin-bottom:14px">
+  <div class="grid g4 kpis" style="margin-bottom:12px">
     <div class="card kpi ${sc.variance_pct < -0.05 ? 'warn' : 'good'}">
-      <div class="l">1 · Tiến độ: Thực tế / Kế hoạch</div>
-      <div class="v">${pct(sc.actual_pct, 1)} <span class="small muted" style="font-weight:500">/ ${pct(sc.plan_pct, 1)}</span></div>
-      <div class="s">Lệch ${deltaFmt(sc.variance_pct)} · SPI <b>${fmt(sc.spi, 2)}</b> · ${sc.behind} việc chậm (${sc.crit_behind} găng)</div>
+      <div class="l">Tiến độ (TT / KH)</div>
+      <div class="v">${pct(sc.actual_pct, 1)} <span class="small muted">/ ${pct(sc.plan_pct, 1)}</span></div>
+      <div class="s">Lệch ${deltaFmt(sc.variance_pct)} · SPI <b>${fmt(sc.spi, 2)}</b> · ${sc.behind} chậm</div>
     </div>
     <div class="card kpi ${pr.late > 0 ? 'warn' : 'good'}">
-      <div class="l">2 · Mua hàng &amp; Xưởng (KH vs TT)</div>
-      <div class="v">${pr.actual_count} <span class="small muted" style="font-weight:500">/ ${pr.plan_count} đơn</span></div>
-      <div class="s">GT KH ${vnd(pr.plan_value)} · ${pr.late ? `<b style="color:var(--red)">${pr.late} đơn trễ hạn</b>` : 'Đúng tiến độ'} · ${pr.plan_only} chưa tạo ở TT</div>
+      <div class="l">Mua hàng &amp; Xưởng</div>
+      <div class="v">${pr.actual_count} <span class="small muted">/ ${pr.plan_count} đơn</span></div>
+      <div class="s">${pr.late ? `<b style="color:var(--red)">${pr.late} trễ hạn</b>` : 'Đúng hạn'} · GT ${vnd(pr.plan_value)}</div>
     </div>
     <div class="card kpi ${sb.overdue + sb.rejected_c > 0 ? 'warn' : 'good'}">
-      <div class="l">3 · Shop &amp; Mẫu (KH vs TT)</div>
-      <div class="v">${sb.approved_ab} <span class="small muted" style="font-weight:500">/ ${Math.max(sb.plan_count, sb.actual_count)} duyệt A/B</span></div>
-      <div class="s">${sb.rejected_c ? `<b style="color:var(--red)">${sb.rejected_c} trình lại C</b> · ` : ''}${sb.overdue ? `<b style="color:var(--red)">${sb.overdue} quá hạn KH</b>` : 'Không quá hạn KH'}</div>
+      <div class="l">Shop &amp; Mẫu</div>
+      <div class="v">${sb.approved_ab} <span class="small muted">/ ${Math.max(sb.plan_count, sb.actual_count)} A/B</span></div>
+      <div class="s">${sb.rejected_c ? `${sb.rejected_c} trình lại C · ` : ''}${sb.overdue ? `<b style="color:var(--red)">${sb.overdue} quá hạn</b>` : 'Đúng hạn'}</div>
     </div>
     <div class="card kpi ${fn.ev_variance < 0 || fn.billing_variance < 0 ? 'warn' : 'good'}">
-      <div class="l">4 · Sản lượng &amp; Thu tiền (KH vs TT)</div>
-      <div class="v">${vnd(fn.actual_ev_done)} <span class="small muted" style="font-weight:500">/ ${vnd(fn.plan_pv_today)}</span></div>
-      <div class="s">Lệch SL ${moneyDelta(fn.ev_variance)} · Thu ${vnd(fn.actual_paid)} / KH thu ${vnd(fn.plan_billing_due_today)}</div>
+      <div class="l">Sản lượng &amp; Thu tiền</div>
+      <div class="v">${vnd(fn.actual_ev_done)} <span class="small muted">/ ${vnd(fn.plan_pv_today)}</span></div>
+      <div class="s">Lệch ${moneyDelta(fn.ev_variance)} · Thu ${vnd(fn.actual_paid)}</div>
     </div>
   </div>
 
   <div class="tabs">
     <button data-t="schedule" class="${tab === 'schedule' ? 'on' : ''}">📊 Tiến độ (${data.schedule.length})</button>
-    <button data-t="procurement" class="${tab === 'procurement' ? 'on' : ''}">📦 Mua hàng &amp; SX (${data.procurement.length})</button>
+    <button data-t="procurement" class="${tab === 'procurement' ? 'on' : ''}">📦 Mua hàng (${data.procurement.length})</button>
     <button data-t="submittals" class="${tab === 'submittals' ? 'on' : ''}">✎ Shop &amp; Mẫu (${data.submittals.length})</button>
-    <button data-t="finance" class="${tab === 'finance' ? 'on' : ''}">₫ Ngân sách &amp; Dòng tiền</button>
-    <button data-t="embed" class="${tab === 'embed' ? 'on' : ''}">📐 Mở giao diện CPM Pro</button>
+    <button data-t="finance" class="${tab === 'finance' ? 'on' : ''}">₫ Ngân sách</button>
+    <button data-t="embed" class="${tab === 'embed' ? 'on' : ''}">📐 Giao diện CPM</button>
   </div>
   <div id="cpm-tab-body"></div>`;
 
@@ -389,14 +370,13 @@ App.views.cpm = async (page, qs) => {
     body.innerHTML = `<div class="card" style="padding:14px"><div class="small muted">🔒 Đang cấp phiên CPM riêng cho dự án <b>${esc(App.project?.code || '')}</b>…</div></div>`;
     try {
       const r = await App.api(App.P('/cpm/open-url'));
-      body.innerHTML = `<div class="card" style="padding:10px">
-        <div class="btns" style="margin-bottom:10px;align-items:center">
-          <span class="chip g">🔒 Khoá riêng dự án ${esc(r.cpm_project_code || App.project?.code || '')}</span>
-          <span class="small muted">Chỉ hiển thị kế hoạch CPM của riêng dự án này — các dự án khác đã bị chặn tuyệt đối.${r.readonly ? ' (Chế độ Chỉ xem)' : ''}</span>
+      body.innerHTML = `<div class="card" style="padding:8px">
+        <div class="btns" style="margin-bottom:8px;align-items:center">
+          <span class="chip g">🔒 ${esc(r.cpm_project_code || App.project?.code || '')}${r.readonly ? ' · Chỉ xem' : ''}</span>
           <div class="sp"></div>
-          <a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Mở toàn màn hình</a>
+          <a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Toàn màn hình</a>
         </div>
-        <iframe src="${esc(r.url)}" style="width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff" title="Tiến độ CPM Pro"></iframe>
+        <iframe src="${esc(r.url)}" style="width:100%;height:80vh;border:1px solid var(--line);border-radius:10px;background:#fff" title="Tiến độ CPM Pro"></iframe>
       </div>`;
     } catch (e) {
       body.innerHTML = `<div class="card empty" style="color:var(--red)">${esc(e.message)}</div>`;

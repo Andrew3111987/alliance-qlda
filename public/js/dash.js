@@ -47,8 +47,8 @@ App.views.dash = async (page) => {
   const subOpen = d.subs.filter((x) => ['shopdrawing', 'sample', 'mockup'].includes(x.kind)).reduce((a, x) => a + x.n, 0);
   const subOver = d.subs.filter((x) => ['shopdrawing', 'sample', 'mockup'].includes(x.kind)).reduce((a, x) => a + (x.over || 0), 0);
   const stage = (n, title, href, main, sub2, warn) => `<a class="card kpi ${warn ? 'warn' : ''}" href="#/${href}" style="position:relative"><div class="l"><span class="chip g" style="margin-right:6px">${n}</span>${title}</div><div class="v">${main}</div><div class="s">${sub2}</div></a>`;
-  page.innerHTML = `<div class="ph"><div><h1>${esc(p.name)}</h1><p>${esc(p.package || p.client || '')} · ${esc(p.location || '')} · Hôm nay ${vnDate(todayVN())}</p></div><div class="sp"></div>
-    <div class="btns">${App.canManageProjects() ? '<button class="btn" id="dash-share-p" type="button">🔗 Chia sẻ & MK</button><button class="btn" id="dash-edit-p" type="button">✎ Sửa dự án</button>' : ''}${App.me.role !== 'viewer' ? '<a class="btn pri" href="#/report">✍ Báo cáo hôm nay</a><a class="btn" href="#/ai">✦ Nhập số liệu AI</a>' : ''}</div></div>
+  page.innerHTML = `<div class="ph"><div><h1>${esc(p.name)}</h1><p>${esc([p.package || p.client, p.location, vnDate(todayVN())].filter(Boolean).join(' · '))}</p></div><div class="sp"></div>
+    <div class="btns">${App.canManageProjects() ? '<button class="btn sm" id="dash-share-p" type="button">🔗 Chia sẻ</button><button class="btn sm" id="dash-edit-p" type="button">✎ Sửa</button>' : ''}${App.me.role !== 'viewer' ? '<a class="btn sm pri" href="#/report">✍ Báo cáo</a><a class="btn sm" href="#/ai">✦ Nhập AI</a>' : ''}</div></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:14px">
     ${stage(1, 'Hồ sơ kỹ thuật', 'submittals', `${subOpen} <span class="small muted" style="font-weight:500">chờ duyệt</span>`, `${subOver ? `<b style="color:var(--red)">${subOver} quá hạn</b> · ` : ''}${d.subRes?.ok || 0} đã duyệt A/B · RFI mở ${sub('rfi').n}`, subOver)}
     ${stage(2, 'Đặt hàng & sản xuất', 'orders', `${d.fac?.n || 0} <span class="small muted" style="font-weight:500">đơn xưởng</span>`, `${d.fac?.fatfail ? `<b style="color:var(--red)">${d.fac.fatfail} FAT không đạt</b> · ` : ''}${d.mat_late} đơn về trễ`, d.fac?.fatfail || d.mat_late)}
@@ -79,7 +79,7 @@ App.views.analysis = async (page) => {
   const [d, ppc] = await Promise.all([App.api(App.P('/analysis')), App.api(App.P('/ppc'))]);
   const es = d.es;
   const crit = d.tasks.filter((t) => d.cpm?.tasks[t.id]?.critical && t.pct < 1);
-  page.innerHTML = `<div class="ph"><div><h1>Phân tích & dự báo</h1><p>Earned Schedule (SPI(t)), dự báo theo bộ môn, đường găng, độ tin cậy kế hoạch.</p></div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Phân tích & dự báo</h1></div></div>
   <div class="grid g64" style="margin-bottom:14px">
     <div class="card"><h2>Đường cong S toàn dự án</h2>${sCurveSVG(d.curve, { h: 300 })}</div>
     <div class="card"><h2>Earned Schedule</h2>

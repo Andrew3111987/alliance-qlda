@@ -109,7 +109,7 @@ App.views.vo = async (page) => {
   const rows = await App.api(App.P('/vos'));
   const can = App.me.party === 'contractor' && (['admin', 'manager'].includes(App.me.role) || ['QS', 'PM'].includes(App.me.position));
   const sum = (f) => rows.filter(f).reduce((a, r) => a + (r.client_approved || r.submitted || r.rough || 0), 0);
-  page.innerHTML = `<div class="ph"><div><h1>Phát sinh (VO)</h1><p>Theo mẫu 07 VO SUMMARY — trạng thái N/P/S/D/A/C, loại V/PS/EOT/M/O, giá trị đệ trình (A) và CĐT duyệt (B).</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Phát sinh (VO)</h1></div><div class="sp"></div>
     <div class="btns"><a class="btn" href="${App.P('/tracker/vo.xlsx')}">⤓ Xuất 07 VO SUMMARY</a>${can ? '<button class="btn pri" id="nv">＋ Phát sinh</button>' : ''}</div></div>
   <div class="grid g4 kpis" style="margin-bottom:14px">
     <div class="card kpi good"><div class="l">Đã duyệt (A)</div><div class="v">${vnd(rows.filter((r) => r.status === 'A').reduce((a, r) => a + (r.client_approved || 0), 0))}</div><div class="s">${rows.filter((r) => r.status === 'A').length} VO</div></div>

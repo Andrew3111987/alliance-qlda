@@ -1,7 +1,7 @@
 /* Nhập / xuất dữ liệu dự án bằng file Excel */
 App.views.import = async (page) => {
   const p = App.project;
-  page.innerHTML = `<div class="ph"><div><h1>Nhập / xuất dữ liệu bằng Excel</h1><p>Điền số liệu vào file mẫu (nhiều sheet), tải lên, kiểm tra lỗi từng dòng rồi nhập vào dự án <b>${esc(p.code)}</b>.</p></div></div>
+  page.innerHTML = `<div class="ph"><div><h1>Nhập / xuất Excel</h1></div></div>
   ${trackerBlock()}
   <h2 style="margin:4px 0 10px">Hoặc dùng file mẫu nhiều sheet của app</h2>
   <div class="grid g3" style="margin-bottom:14px">

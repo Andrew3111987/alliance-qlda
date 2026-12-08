@@ -6,7 +6,7 @@ const pinSVG = (color) => `<svg viewBox="0 0 24 24"><path d="M12 23s8-7.4 8-13.2
 App.views.plans = async (page, qs) => {
   if (qs.get('id')) return planView(page, +qs.get('id'));
   const plans = await App.api(App.P('/plans'));
-  page.innerHTML = `<div class="ph"><div><h1>Mặt bằng & ghim lỗi</h1><p>Chọn mặt bằng tầng để xem và ghim lỗi trực tiếp trên bản vẽ.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Mặt bằng & ghim lỗi</h1></div><div class="sp"></div>
     ${App.can('admin', 'manager') ? '<button class="btn pri" id="up">⤒ Tải mặt bằng (ảnh / PDF)</button>' : ''}</div>
   ${plans.length ? `<div class="plans-grid">${plans.map((p) => `<a class="card plan-card" href="#/plans?id=${p.id}"><img src="/uploads/${p.path}" loading="lazy" alt=""><div class="pc"><div class="t1" style="font-weight:600">${esc(p.block)} · ${esc(p.level)}</div><div class="small muted">${esc(p.name)} · ${esc(p.rev)}</div>
     <div style="margin-top:6px">${p.open ? `<span class="chip r">${p.open} lỗi chưa đóng</span>` : '<span class="chip g">Không có lỗi tồn</span>'}</div></div></a>`).join('')}</div>` : '<div class="card empty">Chưa có mặt bằng nào.</div>'}`;
@@ -182,7 +182,7 @@ App.views.defects = async (page, qs) => {
   const defs = await App.api(App.P('/defects'));
   const st = { s: qs.get('status') || '', cat: qs.get('cat') || '', q: '', tr: '' };
   const trades = [...new Set(defs.map((d) => d.trade).filter(Boolean))];
-  page.innerHTML = `<div class="ph"><div><h1>Punch list</h1><p>Mở → Đã sửa → Đã đóng. Chỉ bên phát hiện lỗi được đóng hoặc trả lại. Bạn thấy các lỗi trong phạm vi của ${PARTY[App.me.party]}.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Punch list</h1></div><div class="sp"></div>
     <div class="btns"><a class="btn" href="${App.P('/defects.csv')}">⤓ Xuất Excel (CSV)</a>${App.me.role !== 'viewer' ? '<button class="btn pri" id="nd">＋ Lỗi không ghim</button>' : ''}</div></div>
   <div class="filters"><select class="inp" id="fs"><option value="">Mọi trạng thái</option>${Object.entries(DSTAT).map(([k, v]) => `<option value="${k}" ${st.s === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
     <select class="inp" id="fc"><option value="">Mọi loại</option>${['A', 'B', 'C'].map((c) => `<option ${st.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select>

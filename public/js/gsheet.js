@@ -12,10 +12,7 @@ App.views.gsheet = async (page) => {
   };
 
   page.innerHTML = `<div class="ph">
-    <div>
-      <h1>⇵ Liên kết & Đồng bộ Google Sheet</h1>
-      <p>Gắn link Google Sheet của dự án <b>${esc(p.code)}</b> — mỗi khi anh em cập nhật trên Google Sheet, chỉ cần bấm <b>Đồng bộ ngay</b> là toàn bộ số liệu tự chảy vào hệ thống.</p>
-    </div>
+    <div><h1>⇵ Đồng bộ Google Sheet</h1></div>
     <div class="sp"></div>
     <div class="btns">
       ${canEdit && links.length ? '<button class="btn pri" id="gs-all" type="button">↻ Đồng bộ tất cả (' + links.length + ')</button>' : ''}

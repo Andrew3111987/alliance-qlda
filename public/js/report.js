@@ -10,7 +10,7 @@ App.views.report = async (page, qs) => {
   const levels = [...new Set(tasks.map((t) => t.level))];
   const reported = new Set([...reps.map((r) => r.task_id), ...queued.map((q) => +q.fields.task_id)]);
 
-  page.innerHTML = `<div class="ph"><div><h1>Báo cáo ngày</h1><p>Chọn việc → nhập khối lượng, nhân lực, khó khăn, ảnh. Giờ chốt ${esc(App.project.cutoff)}.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Báo cáo ngày</h1><p>Giờ chốt ${esc(App.project.cutoff)}</p></div><div class="sp"></div>
     <input type="date" class="inp" id="rd" value="${date}" max="${todayVN()}" style="width:auto"></div>
   ${queued.length ? `<div class="card" style="margin-bottom:12px;background:var(--amb1);border-color:#f0d9a8"><b>${queued.length} báo cáo lưu trên máy, chưa gửi.</b> <button class="btn sm" id="sync">Gửi ngay</button></div>` : ''}
   <div class="grid g64">

@@ -4,7 +4,7 @@ App.views.records = async (page, qs) => {
   if (qs.get('open')) return App.go('records?id=' + qs.get('open'));
   const tab = qs.get('tab') || 'list';
   const [recs, types] = await Promise.all([App.api(App.P('/records')), App.api('/api/record-types')]);
-  page.innerHTML = `<div class="ph"><div><h1>Biên bản ITP · Phòng mẫu · Bàn giao</h1><p>Nghiệm thu phòng mẫu, nghiệm thu công việc theo checklist ITP, bàn giao khu vực — ký điện tử nhiều bên, in PDF đủ chữ ký.</p></div><div class="sp"></div>
+  page.innerHTML = `<div class="ph"><div><h1>Biên bản ITP · Bàn giao</h1></div><div class="sp"></div>
     ${App.can('admin', 'manager', 'engineer') ? '<button class="btn pri" id="nr">＋ Lập biên bản</button>' : ''}</div>
   <div class="tabs"><button data-t="list" class="${tab === 'list' ? 'on' : ''}">Biên bản (${recs.length})</button><button data-t="itp" class="${tab === 'itp' ? 'on' : ''}">Mẫu checklist ITP</button></div><div id="tc"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => App.go('records?tab=' + b.dataset.t)));

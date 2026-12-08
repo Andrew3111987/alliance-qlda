@@ -11,14 +11,11 @@ App.views.ai = async (page) => {
       : '⚙ Chế độ nội bộ (chưa gắn AI Key)';
 
   page.innerHTML = `<div class="ph">
-    <div>
-      <h1>✦ Nhập số liệu & tính toán tự động bằng AI</h1>
-      <p>Đưa file số liệu bất kỳ (<b>Excel, PDF, Ảnh chụp bảng biểu</b>) hoặc dán tin nhắn báo cáo Zalo — AI tự bóc tách, <b>tự tính toán thành tiền / sản lượng / tiến độ</b> và bổ sung vào dự án <b>${esc(p.code)}</b>.</p>
-    </div>
+    <div><h1>✦ Nhập số liệu bằng AI</h1></div>
     <div class="sp"></div>
     <div class="btns">
       <span id="ai-badge" class="chip ${st.hasKey ? 'g' : 'a'}">${badgeText(st)}</span>
-      ${canKey ? '<button class="btn sm" id="ai-key-btn" type="button">🔑 Cấu hình AI API Key (Claude / Gemini)</button>' : ''}
+      ${canKey ? '<button class="btn sm" id="ai-key-btn" type="button">🔑 Cấu hình AI Key</button>' : ''}
     </div>
   </div>
 
